@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Activity, Shield, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Activity, Shield, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { validateCredentials, saveAuthToStorage } from '../auth';
 
 export default function Login({ onLogin }) {
   const [hospitalId, setHospitalId] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
@@ -34,8 +35,8 @@ export default function Login({ onLogin }) {
       // Update parent state
       onLogin(authData);
       
-      // Navigate to dashboard
-      navigate('/dashboard');
+      // Navigate to dashboard (replace history so back button does not return to login)
+      navigate('/dashboard', { replace: true });
       setLoading(false);
     }, 500);
   };
@@ -84,15 +85,43 @@ export default function Login({ onLogin }) {
 
           <div>
             <label style={{ display: 'block', marginBottom: '8px', fontSize: '0.875rem', color: 'var(--text-muted)' }}>Password</label>
-            <input 
-              type="password" 
-              className="input-field" 
-              placeholder="••••••••" 
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              disabled={loading}
-              required
-            />
+            <div style={{ position: 'relative' }}>
+              <input 
+                type={showPassword ? 'text' : 'password'}
+                className="input-field" 
+                placeholder="••••••••" 
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                disabled={loading}
+                required
+                style={{ paddingRight: '44px' }}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                disabled={loading}
+                style={{
+                  position: 'absolute',
+                  right: '10px',
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  background: 'transparent',
+                  border: 'none',
+                  padding: '4px',
+                  cursor: 'pointer',
+                  color: 'var(--text-muted)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  height: 'calc(100% - 4px)',
+                  minHeight: '30px',
+                  lineHeight: 0
+                }}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+              >
+                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            </div>
           </div>
 
           <button 

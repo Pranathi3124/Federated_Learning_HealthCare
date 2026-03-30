@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
+import Report from './pages/Report';
 import { getAuthFromStorage, clearAuthStorage } from './auth';
 import './index.css';
 
@@ -50,11 +51,15 @@ function App() {
       <Routes>
         <Route 
           path="/login" 
-          element={<Login onLogin={handleLogin} />} 
+          element={hospitalAuth ? <Navigate to="/dashboard" replace /> : <Login onLogin={handleLogin} />} 
         />
         <Route 
           path="/dashboard" 
           element={hospitalAuth ? <Dashboard hospital={hospitalAuth} onLogout={handleLogout} /> : <Navigate to="/login" />} 
+        />
+        <Route 
+          path="/report" 
+          element={hospitalAuth ? <Report /> : <Navigate to="/login" />} 
         />
         <Route path="*" element={<Navigate to="/login" />} />
       </Routes>

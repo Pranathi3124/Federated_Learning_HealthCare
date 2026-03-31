@@ -1,3 +1,5 @@
+/* eslint-env node */
+
 import { createServer } from 'http';
 import { readFile } from 'fs';
 import { join, extname } from 'path';

@@ -35,7 +35,23 @@ def materialize_disjoint_hospital_csvs(hospital_ids: list[str], force: bool = Fa
         logger.warning("Using synthetic data for disjoint hospital partitions.")
         rng = np.random.RandomState(42)
         n_total = 200
-        X_raw = rng.rand(n_total, 13) * [80, 1, 3, 180, 300, 1, 2, 180, 1, 5, 2, 3, 7]
+        
+        # Generate realistic medical data
+        X_raw = np.zeros((n_total, 13))
+        X_raw[:, 0] = np.random.randint(30, 80, n_total)           # age: 30-79
+        X_raw[:, 1] = np.random.randint(0, 2, n_total).astype(float)   # sex: 0 or 1
+        X_raw[:, 2] = np.random.randint(0, 4, n_total).astype(float)   # cp: 0-3 (chest pain type)
+        X_raw[:, 3] = np.random.randint(90, 200, n_total).astype(float)  # trestbps: 90-199 mmHg
+        X_raw[:, 4] = np.random.randint(120, 400, n_total).astype(float)  # chol: 120-399 mg/dL
+        X_raw[:, 5] = np.random.randint(0, 2, n_total).astype(float)   # fbs: 0 or 1
+        X_raw[:, 6] = np.random.randint(0, 3, n_total).astype(float)   # restecg: 0-2
+        X_raw[:, 7] = np.random.randint(60, 200, n_total).astype(float)  # thalach: 60-199 bpm
+        X_raw[:, 8] = np.random.randint(0, 2, n_total).astype(float)   # exang: 0 or 1
+        X_raw[:, 9] = np.round(np.random.uniform(0, 7, n_total), 1)   # oldpeak: 0-7 (rounded to 1 decimal)
+        X_raw[:, 10] = np.random.randint(0, 3, n_total).astype(float)  # slope: 0-2
+        X_raw[:, 11] = np.random.randint(0, 4, n_total).astype(float)  # ca: 0-3 (vessels)
+        X_raw[:, 12] = np.random.choice([3, 6, 7], n_total).astype(float)  # thal: 3, 6, or 7
+        
         y = rng.randint(0, 2, n_total)
     else:
         X_raw, y = result

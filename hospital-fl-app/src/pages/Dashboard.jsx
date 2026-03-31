@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Activity, Database, Server, UserPlus, FileHeart, LogOut, ShieldCheck, CheckSquare2, RefreshCw } from 'lucide-react';
 
 export default function Dashboard({ hospital, onLogout }) {
@@ -11,8 +12,58 @@ export default function Dashboard({ hospital, onLogout }) {
     age: '', sex: '', cp: '', trestbps: '', chol: '', fbs: '', restecg: '', 
     thalach: '', exang: '', oldpeak: '', slope: '', ca: '', thal: '' 
   });
+
+  const formStorageKey = hospital?.id ? `dashboard_form_${hospital.id}` : 'dashboard_form_default';
+
+  // Load persisted form data when user/hospital changes
+  useEffect(() => {
+    if (!hospital?.id) return;
+    const stored = localStorage.getItem(formStorageKey);
+    if (!stored) return;
+    try {
+      const parsed = JSON.parse(stored);
+      if (parsed && typeof parsed === 'object') {
+        setFormData(prev => ({ ...prev, ...parsed }));
+      }
+    } catch {
+      // ignore broken state
+    }
+  }, [hospital?.id, formStorageKey]);
+
+  // Persist current form state to local storage
+  useEffect(() => {
+    if (!hospital?.id) return;
+    localStorage.setItem(formStorageKey, JSON.stringify(formData));
+  }, [formData, hospital?.id, formStorageKey]);
+
   const [predictionStatus, setPredictionStatus] = useState('idle'); // idle, predicting, result
   const [predictionResult, setPredictionResult] = useState('');
+  const [predictionDetails, setPredictionDetails] = useState(null);
+  const navigate = useNavigate();
+
+  const getReportSummary = () => {
+    if (!predictionDetails) return '';
+
+    const riskFactors = predictionDetails.risk_factors || {};
+    const keys = Object.keys(riskFactors);
+    if (keys.length === 0) {
+      return '✅ Low risk detected. Continue healthy lifestyle.';
+    }
+
+    // Get the most critical factors
+    const criticalFactors = keys.filter(k =>
+      riskFactors[k].includes('High') ||
+      riskFactors[k].includes('Significant') ||
+      riskFactors[k].includes('Urgent') ||
+      riskFactors[k].includes('concerning')
+    );
+
+    if (criticalFactors.length > 0) {
+      return `⚠️ High risk factors: ${criticalFactors.slice(0, 2).join(', ')}. Immediate medical attention recommended.`;
+    }
+
+    return `⚠️ Moderate risk factors detected. Schedule medical consultation.`;
+  };
   
   const [flStatus, setFlStatus] = useState('idle'); // idle, training, complete, error
   const [flErrorMessage, setFlErrorMessage] = useState(null);
@@ -149,6 +200,7 @@ export default function Dashboard({ hospital, onLogout }) {
       if (response.ok) {
         const data = await response.json();
         setPredictionResult(data.prediction);
+        setPredictionDetails(data);
         setPredictionStatus('result');
         setFlStatus('training');
         await loadRecords({ silent: true });
@@ -422,14 +474,60 @@ export default function Dashboard({ hospital, onLogout }) {
                   </div>
                 </form>
 
-                {predictionStatus === 'result' && (
+                {predictionStatus === 'result' && predictionDetails && (
                   <div style={{ marginTop: '20px', padding: '16px', borderRadius: '8px', background: 'rgba(255,255,255,0.05)', border: '1px solid var(--surface-border)' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '16px' }}>
                       <FileHeart size={20} color={isHighRiskLabel(predictionResult) ? 'var(--danger)' : 'var(--success)'} />
                       <h4 style={{ margin: 0 }}>Prediction Result</h4>
                     </div>
-                    <p>Disease Risk: <strong style={{ color: isHighRiskLabel(predictionResult) ? 'var(--danger)' : 'var(--success)' }}>{predictionResult}</strong></p>
-                    <p style={{ fontSize: '0.875rem', color: 'var(--text-muted)', marginTop: '4px' }}>Patient added to EHR. Triggering active training.</p>
+
+                    {/* Main Prediction */}
+                    <div style={{ marginBottom: '20px', padding: '12px', borderRadius: '6px', background: isHighRiskLabel(predictionResult) ? 'rgba(239, 68, 68, 0.1)' : 'rgba(16, 185, 129, 0.1)', border: `1px solid ${isHighRiskLabel(predictionResult) ? 'var(--danger)' : 'var(--success)'}` }}>
+                      <p style={{ margin: '0 0 8px 0', fontSize: '1.1rem', fontWeight: '600', color: isHighRiskLabel(predictionResult) ? 'var(--danger)' : 'var(--success)' }}>
+                        {predictionResult}
+                      </p>
+                      <p style={{ margin: '0', fontSize: '0.95rem', color: 'var(--text-main)', lineHeight: '1.4' }}>
+                        {getReportSummary()}
+                      </p>
+                    </div>
+
+                    {/* Action Items */}
+                    {predictionDetails.suggestions && predictionDetails.suggestions.length > 0 && (
+                      <div style={{ marginBottom: '16px' }}>
+                        <h5 style={{ margin: '0 0 12px 0', color: 'var(--primary)', fontSize: '1rem' }}>Recommended Actions:</h5>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                          {predictionDetails.suggestions.slice(0, 5).map((suggestion, index) => (
+                            <div key={index} style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
+                              <span style={{ color: 'var(--primary)', fontSize: '0.8rem', marginTop: '2px' }}>•</span>
+                              <span style={{ fontSize: '0.875rem', color: 'var(--text-main)', lineHeight: '1.4' }}>
+                                {suggestion}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div style={{ marginTop: '16px', paddingTop: '12px', borderTop: '1px solid var(--surface-border)', fontSize: '0.8125rem', color: 'var(--text-muted)' }}>
+                      <p style={{ margin: '0' }}>
+                        Patient data saved to EHR. AI model confidence: {(predictionDetails.probability * 100).toFixed(1)}%
+                      </p>
+                    </div>
+
+                    <div style={{ marginTop: '14px', display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+                      <button
+                        className="btn-secondary"
+                        onClick={() => navigate('/report', {
+                          state: {
+                            hospital,
+                            predictionResult,
+                            predictionDetails
+                          }
+                        })}
+                      >
+                        View Detailed Report
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -551,4 +649,3 @@ function StatusRow({ active, icon, text, loading }) {
     </div>
   );
 }
-

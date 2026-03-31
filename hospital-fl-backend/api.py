@@ -101,6 +101,9 @@ class PredictionResponse(BaseModel):
     probability: float
     status: str
     message: str
+    suggestions: list[str]
+    risk_factors: dict
+    thresholds: dict
 
 class StatusResponse(BaseModel):
     status: str
@@ -108,6 +111,101 @@ class StatusResponse(BaseModel):
 
 class MetricsResponse(BaseModel):
     accuracy: float
+
+def analyze_patient_risk_factors(patient: PatientData) -> tuple[list[str], dict, dict]:
+    """
+    Analyze patient data and generate suggestions, risk factors, and thresholds
+    Returns: (suggestions, risk_factors, thresholds)
+    """
+    suggestions = []
+    risk_factors = {}
+    thresholds = {
+        "age": {"normal": "< 45", "elevated": "45-65", "high": "> 65"},
+        "trestbps": {"normal": "< 120", "elevated": "120-140", "high": "> 140"},
+        "chol": {"normal": "< 200", "elevated": "200-240", "high": "> 240"},
+        "thalach": {"normal": "> 120", "low": "< 120"},
+        "oldpeak": {"normal": "< 1.0", "elevated": "1.0-2.0", "high": "> 2.0"}
+    }
+
+    # Age analysis
+    if patient.age > 65:
+        risk_factors["age"] = "Advanced age increases heart disease risk"
+        suggestions.append("Schedule regular heart check-ups")
+    elif patient.age > 45:
+        risk_factors["age"] = "Age is a contributing factor"
+        suggestions.append("Maintain healthy lifestyle to reduce age-related risks")
+
+    # Blood pressure analysis
+    if patient.trestbps > 140:
+        risk_factors["trestbps"] = f"High blood pressure: {patient.trestbps} mmHg"
+        suggestions.append("See doctor for blood pressure medication")
+        suggestions.append("Reduce salt intake and exercise regularly")
+    elif patient.trestbps > 120:
+        risk_factors["trestbps"] = f"Elevated blood pressure: {patient.trestbps} mmHg"
+        suggestions.append("Monitor blood pressure regularly")
+
+    # Cholesterol analysis
+    if patient.chol > 240:
+        risk_factors["chol"] = f"High cholesterol: {patient.chol} mg/dL"
+        suggestions.append("Get cholesterol blood test done")
+        suggestions.append("Eat less fatty foods and more vegetables")
+    elif patient.chol > 200:
+        risk_factors["chol"] = f"Elevated cholesterol: {patient.chol} mg/dL"
+        suggestions.append("Consider diet changes to lower cholesterol")
+
+    # Heart rate analysis
+    if patient.thalach < 120:
+        risk_factors["thalach"] = f"Low maximum heart rate: {patient.thalach} bpm"
+        suggestions.append("Further heart testing recommended")
+
+    # ST depression analysis
+    if patient.oldpeak > 2.0:
+        risk_factors["oldpeak"] = f"Significant heart stress indicator: {patient.oldpeak}"
+        suggestions.append("Urgent cardiology appointment needed")
+    elif patient.oldpeak > 1.0:
+        risk_factors["oldpeak"] = f"Elevated heart stress: {patient.oldpeak}"
+        suggestions.append("Schedule heart stress test")
+
+    # Chest pain analysis
+    if patient.cp > 0:
+        risk_factors["cp"] = "Chest pain reported"
+        suggestions.append("Chest pain needs immediate medical attention")
+
+    # Exercise induced angina
+    if patient.exang == 1:
+        risk_factors["exang"] = "Pain during exercise"
+        suggestions.append("Stop strenuous exercise until cleared by doctor")
+
+    # Fasting blood sugar
+    if patient.fbs == 1:
+        risk_factors["fbs"] = "High blood sugar"
+        suggestions.append("Check blood sugar levels regularly")
+
+    # Number of major vessels
+    if patient.ca > 0:
+        risk_factors["ca"] = f"{patient.ca} blocked heart vessel(s)"
+        suggestions.append("Heart imaging test may be needed")
+
+    # Thalassemia
+    if patient.thal == 6:
+        risk_factors["thal"] = "Heart muscle defect detected"
+        suggestions.append("Specialist evaluation for heart condition")
+    elif patient.thal == 7:
+        risk_factors["thal"] = "Reversible heart muscle issue"
+        suggestions.append("Monitor heart function regularly")
+
+    # Sex-based considerations
+    if patient.sex == 1:  # Male
+        suggestions.append("Men should get regular heart screenings")
+    else:  # Female
+        suggestions.append("Women should watch for unusual symptoms")
+
+    # General suggestions if no specific risk factors
+    if not risk_factors:
+        suggestions.append("Keep eating healthy and exercising")
+        suggestions.append("Get regular health check-ups")
+
+    return suggestions, risk_factors, thresholds
     precision: float
     recall: float
     f1_score: float
@@ -136,13 +234,25 @@ def get_hospital_records(hospital_id: str):
     (oldest first, new appends at bottom — matches pandas concat behavior).
     """
     safe_id = hospital_id.replace(" ", "_")
-    csv_path = f"data_{safe_id}.csv"
-    if not os.path.exists(csv_path):
+    patients = []
+
+    ehr_path = f"ehr_{safe_id}.csv"
+    main_path = f"data_{safe_id}.csv"
+
+    if os.path.exists(ehr_path):
+        df = pd.read_csv(ehr_path)
+        patients = json.loads(df.to_json(orient="records"))
+
+    # If primary data exists too, show it as historical ground-truth dataset items only when EHR is empty.
+    if not patients and os.path.exists(main_path):
+        df = pd.read_csv(main_path)
+        patients = json.loads(df.to_json(orient="records"))
+
+    if not patients:
         logger.debug(f"No EHR file yet for {hospital_id}")
         return []
 
-    df = pd.read_csv(csv_path)
-    records = json.loads(df.to_json(orient="records"))
+    records = patients
     for idx, row in enumerate(records):
         row["row"] = idx + 1
         res = row.get("result")
@@ -196,8 +306,13 @@ async def predict_and_save(patient: PatientData, background_tasks: BackgroundTas
         
         logger.info(f"Prediction: {prediction_str} (prob={probability:.4f})")
         
-        # Step 4: Save to local hospital database with all features
-        csv_path = f"data_{patient.hospital_id.replace(' ', '_')}.csv"
+        # Step 4: Generate detailed analysis and suggestions
+        suggestions, risk_factors, thresholds = analyze_patient_risk_factors(patient)
+        
+        # Step 5: Save to local EHR with all features (prediction journal only)
+        # NOTE: we *do not* overwrite training dataset used for federated learning.
+        # This avoids self-reinforcing label drift when the model trains on its own predictions.
+        csv_path = f"ehr_{patient.hospital_id.replace(' ', '_')}.csv"
         new_record = pd.DataFrame([{
             "age": patient.age,
             "sex": patient.sex,
@@ -232,7 +347,10 @@ async def predict_and_save(patient: PatientData, background_tasks: BackgroundTas
             prediction=prediction_str,
             probability=probability,
             status="success",
-            message=f"Patient saved. Local EHR updated. FL training triggered."
+            message=f"Patient saved. Local EHR updated. FL training triggered.",
+            suggestions=suggestions,
+            risk_factors=risk_factors,
+            thresholds=thresholds
         )
         
     except Exception as e:

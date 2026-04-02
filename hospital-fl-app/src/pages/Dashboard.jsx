@@ -1,24 +1,28 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Activity, Database, Server, UserPlus, FileHeart, LogOut, ShieldCheck, CheckSquare2, RefreshCw } from 'lucide-react';
+import { Activity, Database, Server, UserPlus, FileHeart, LogOut, ShieldCheck, CheckSquare2, RefreshCw, FileText, Download, X } from 'lucide-react';
+import Report from './Report';
 
 export default function Dashboard({ hospital, onLogout }) {
   const [patients, setPatients] = useState([]);
   const [dbLoading, setDbLoading] = useState(false);
   const [dbError, setDbError] = useState(null);
-  
+
   const [currentView, setCurrentView] = useState('predict'); // 'database' or 'predict'
-  const [formData, setFormData] = useState({ 
-    age: '', sex: '', cp: '', trestbps: '', chol: '', fbs: '', restecg: '', 
-    thalach: '', exang: '', oldpeak: '', slope: '', ca: '', thal: '' 
+  const [formData, setFormData] = useState({
+    age: '', sex: '', cp: '', trestbps: '', chol: '', fbs: '', restecg: '',
+    thalach: '', exang: '', oldpeak: '', slope: '', ca: '', thal: ''
   });
   const [predictionStatus, setPredictionStatus] = useState('idle'); // idle, predicting, result
   const [predictionResult, setPredictionResult] = useState('');
-  
+
   const [flStatus, setFlStatus] = useState('idle'); // idle, training, complete, error
   const [flErrorMessage, setFlErrorMessage] = useState(null);
   const suppressFlErrorRef = useRef(false);
   const lastApiTrainingStatusRef = useRef(null);
   const completeDismissTimerRef = useRef(null);
+
+  const [showReport, setShowReport] = useState(false);
+  const [reportData, setReportData] = useState(null);
 
   const loadRecords = useCallback(async (options = {}) => {
     const { silent = false } = options;
@@ -118,12 +122,12 @@ export default function Dashboard({ hospital, onLogout }) {
   const handlePredict = async (e) => {
     e.preventDefault();
     if (!hospital?.id) return;
-    if (!formData.age || !formData.sex || !formData.cp || !formData.trestbps || !formData.chol || 
-        !formData.fbs || !formData.restecg || !formData.thalach || !formData.exang || 
-        !formData.oldpeak || !formData.slope || !formData.ca || !formData.thal) return;
-    
+    if (!formData.age || !formData.sex || !formData.cp || !formData.trestbps || !formData.chol ||
+      !formData.fbs || !formData.restecg || !formData.thalach || !formData.exang ||
+      !formData.oldpeak || !formData.slope || !formData.ca || !formData.thal) return;
+
     setPredictionStatus('predicting');
-    
+
     try {
       const response = await fetch('http://127.0.0.1:8000/predict', {
         method: 'POST',
@@ -145,12 +149,22 @@ export default function Dashboard({ hospital, onLogout }) {
           thal: parseInt(formData.thal)
         })
       });
-      
+
       if (response.ok) {
         const data = await response.json();
         setPredictionResult(data.prediction);
         setPredictionStatus('result');
         setFlStatus('training');
+
+        // Save current patient data for the report
+        setReportData({
+          ...formData,
+          prediction: data.prediction,
+          probability: data.probability,
+          date: new Date().toLocaleDateString(),
+          reportId: `REP-${Math.floor(100000 + Math.random() * 900000)}`
+        });
+
         await loadRecords({ silent: true });
       }
     } catch (error) {
@@ -174,19 +188,19 @@ export default function Dashboard({ hospital, onLogout }) {
 
       {/* Main Content - Left Navigation + Right Content */}
       <div style={{ display: 'flex', gap: '24px', flex: 1 }}>
-        
+
         {/* Left Navigation Panel */}
         <div className="glass-panel" style={{ width: '280px', padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <h3 style={{ margin: '0 0 20px 0', color: 'var(--primary)' }}>Navigation</h3>
-          
-          <button 
+
+          <button
             className={`btn-secondary ${currentView === 'database' ? 'active' : ''}`}
             onClick={() => setCurrentView('database')}
-            style={{ 
-              display: 'flex', 
-              alignItems: 'center', 
-              gap: '12px', 
-              width: '100%', 
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '12px',
+              width: '100%',
               justifyContent: 'flex-start',
               background: currentView === 'database' ? 'rgba(14, 165, 233, 0.1)' : 'transparent',
               border: currentView === 'database' ? '1px solid var(--primary)' : '1px solid var(--surface-border)'
@@ -195,15 +209,15 @@ export default function Dashboard({ hospital, onLogout }) {
             <Database size={20} />
             View Database
           </button>
-          
-          <button 
+
+          <button
             className={`btn-secondary ${currentView === 'predict' ? 'active' : ''}`}
             onClick={() => setCurrentView('predict')}
-            style={{ 
-              display: 'flex', 
-              alignItems: 'center', 
-              gap: '12px', 
-              width: '100%', 
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '12px',
+              width: '100%',
               justifyContent: 'flex-start',
               background: currentView === 'predict' ? 'rgba(14, 165, 233, 0.1)' : 'transparent',
               border: currentView === 'predict' ? '1px solid var(--primary)' : '1px solid var(--surface-border)'
@@ -216,7 +230,7 @@ export default function Dashboard({ hospital, onLogout }) {
 
         {/* Right Content Area */}
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '24px' }}>
-          
+
           {/* Database View */}
           {currentView === 'database' && (
             <div className="glass-panel" style={{ padding: '24px', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
@@ -321,15 +335,15 @@ export default function Dashboard({ hospital, onLogout }) {
                   <UserPlus color="var(--primary)" />
                   <h3>New Patient Prediction</h3>
                 </div>
-                
+
                 <form onSubmit={handlePredict} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px' }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '6px', color: 'var(--text-muted)' }}>Age</label>
-                    <input type="number" className="input-field" value={formData.age} onChange={e => setFormData({...formData, age: e.target.value})} placeholder="e.g. 45" required />
+                    <input type="number" className="input-field" value={formData.age} onChange={e => setFormData({ ...formData, age: e.target.value })} placeholder="e.g. 45" required />
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '6px', color: 'var(--text-muted)' }}>Gender</label>
-                    <select className="input-field" value={formData.sex} onChange={e => setFormData({...formData, sex: e.target.value})} required>
+                    <select className="input-field" value={formData.sex} onChange={e => setFormData({ ...formData, sex: e.target.value })} required>
                       <option value="">Select</option>
                       <option value="0">Female</option>
                       <option value="1">Male</option>
@@ -337,7 +351,7 @@ export default function Dashboard({ hospital, onLogout }) {
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '6px', color: 'var(--text-muted)' }}>Chest Pain Type</label>
-                    <select className="input-field" value={formData.cp} onChange={e => setFormData({...formData, cp: e.target.value})} required>
+                    <select className="input-field" value={formData.cp} onChange={e => setFormData({ ...formData, cp: e.target.value })} required>
                       <option value="">Select</option>
                       <option value="0">Typical Angina</option>
                       <option value="1">Atypical Angina</option>
@@ -347,15 +361,15 @@ export default function Dashboard({ hospital, onLogout }) {
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '6px', color: 'var(--text-muted)' }}>Resting BP</label>
-                    <input type="number" className="input-field" value={formData.trestbps} onChange={e => setFormData({...formData, trestbps: e.target.value})} placeholder="e.g. 120" required />
+                    <input type="number" className="input-field" value={formData.trestbps} onChange={e => setFormData({ ...formData, trestbps: e.target.value })} placeholder="e.g. 120" required />
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '6px', color: 'var(--text-muted)' }}>Cholesterol</label>
-                    <input type="number" className="input-field" value={formData.chol} onChange={e => setFormData({...formData, chol: e.target.value})} placeholder="e.g. 210" required />
+                    <input type="number" className="input-field" value={formData.chol} onChange={e => setFormData({ ...formData, chol: e.target.value })} placeholder="e.g. 210" required />
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '6px', color: 'var(--text-muted)' }}>Fasting BS &gt;120</label>
-                    <select className="input-field" value={formData.fbs} onChange={e => setFormData({...formData, fbs: e.target.value})} required>
+                    <select className="input-field" value={formData.fbs} onChange={e => setFormData({ ...formData, fbs: e.target.value })} required>
                       <option value="">Select</option>
                       <option value="0">No</option>
                       <option value="1">Yes</option>
@@ -363,7 +377,7 @@ export default function Dashboard({ hospital, onLogout }) {
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '6px', color: 'var(--text-muted)' }}>Resting ECG</label>
-                    <select className="input-field" value={formData.restecg} onChange={e => setFormData({...formData, restecg: e.target.value})} required>
+                    <select className="input-field" value={formData.restecg} onChange={e => setFormData({ ...formData, restecg: e.target.value })} required>
                       <option value="">Select</option>
                       <option value="0">Normal</option>
                       <option value="1">ST-T Wave Abnormality</option>
@@ -372,11 +386,11 @@ export default function Dashboard({ hospital, onLogout }) {
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '6px', color: 'var(--text-muted)' }}>Max Heart Rate</label>
-                    <input type="number" className="input-field" value={formData.thalach} onChange={e => setFormData({...formData, thalach: e.target.value})} placeholder="e.g. 150" required />
+                    <input type="number" className="input-field" value={formData.thalach} onChange={e => setFormData({ ...formData, thalach: e.target.value })} placeholder="e.g. 150" required />
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '6px', color: 'var(--text-muted)' }}>Exercise Angina</label>
-                    <select className="input-field" value={formData.exang} onChange={e => setFormData({...formData, exang: e.target.value})} required>
+                    <select className="input-field" value={formData.exang} onChange={e => setFormData({ ...formData, exang: e.target.value })} required>
                       <option value="">Select</option>
                       <option value="0">No</option>
                       <option value="1">Yes</option>
@@ -384,11 +398,11 @@ export default function Dashboard({ hospital, onLogout }) {
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '6px', color: 'var(--text-muted)' }}>ST Depression</label>
-                    <input type="number" step="0.1" className="input-field" value={formData.oldpeak} onChange={e => setFormData({...formData, oldpeak: e.target.value})} placeholder="e.g. 1.2" required />
+                    <input type="number" step="0.1" className="input-field" value={formData.oldpeak} onChange={e => setFormData({ ...formData, oldpeak: e.target.value })} placeholder="e.g. 1.2" required />
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '6px', color: 'var(--text-muted)' }}>ST Slope</label>
-                    <select className="input-field" value={formData.slope} onChange={e => setFormData({...formData, slope: e.target.value})} required>
+                    <select className="input-field" value={formData.slope} onChange={e => setFormData({ ...formData, slope: e.target.value })} required>
                       <option value="">Select</option>
                       <option value="0">Upsloping</option>
                       <option value="1">Flat</option>
@@ -397,7 +411,7 @@ export default function Dashboard({ hospital, onLogout }) {
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '6px', color: 'var(--text-muted)' }}>Major Vessels</label>
-                    <select className="input-field" value={formData.ca} onChange={e => setFormData({...formData, ca: e.target.value})} required>
+                    <select className="input-field" value={formData.ca} onChange={e => setFormData({ ...formData, ca: e.target.value })} required>
                       <option value="">Select</option>
                       <option value="0">0</option>
                       <option value="1">1</option>
@@ -407,14 +421,14 @@ export default function Dashboard({ hospital, onLogout }) {
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '6px', color: 'var(--text-muted)' }}>Thalassemia</label>
-                    <select className="input-field" value={formData.thal} onChange={e => setFormData({...formData, thal: e.target.value})} required>
+                    <select className="input-field" value={formData.thal} onChange={e => setFormData({ ...formData, thal: e.target.value })} required>
                       <option value="">Select</option>
                       <option value="3">Normal</option>
                       <option value="6">Fixed Defect</option>
                       <option value="7">Reversible Defect</option>
                     </select>
                   </div>
-                  
+
                   <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'center', marginTop: '16px' }}>
                     <button type="submit" className="btn-primary" disabled={predictionStatus === 'predicting'}>
                       {predictionStatus === 'predicting' ? 'Analyzing via PyTorch Model...' : 'Run Local Prediction'}
@@ -430,9 +444,69 @@ export default function Dashboard({ hospital, onLogout }) {
                     </div>
                     <p>Disease Risk: <strong style={{ color: isHighRiskLabel(predictionResult) ? 'var(--danger)' : 'var(--success)' }}>{predictionResult}</strong></p>
                     <p style={{ fontSize: '0.875rem', color: 'var(--text-muted)', marginTop: '4px' }}>Patient added to EHR. Triggering active training.</p>
+
+                    <button
+                      className="btn-primary"
+                      onClick={() => setShowReport(true)}
+                      style={{ marginTop: '16px', display: 'flex', alignItems: 'center', gap: '8px', background: 'var(--success)', borderColor: 'var(--success)' }}
+                    >
+                      <FileText size={18} /> View Medical Report
+                    </button>
                   </div>
                 )}
               </div>
+
+              {/* Report Modal */}
+              {showReport && reportData && (
+                <div style={{
+                  position: 'fixed',
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  background: 'rgba(0,0,0,0.85)',
+                  display: 'flex',
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  zIndex: 1000,
+                  padding: '20px'
+                }}>
+                  <div className="glass-panel" style={{
+                    width: '100%',
+                    maxWidth: '900px',
+                    maxHeight: '90vh',
+                    overflowY: 'auto',
+                    position: 'relative',
+                    padding: 0,
+                    background: 'white',
+                    color: '#334155'
+                  }}>
+                    <button
+                      onClick={() => setShowReport(false)}
+                      style={{
+                        position: 'absolute',
+                        top: '16px',
+                        right: '16px',
+                        background: '#f1f5f9',
+                        border: 'none',
+                        borderRadius: '50%',
+                        width: '32px',
+                        height: '32px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer',
+                        color: '#64748b',
+                        zIndex: 10
+                      }}
+                    >
+                      <X size={20} />
+                    </button>
+
+                    <Report data={reportData} hospital={hospital} onClose={() => setShowReport(false)} />
+                  </div>
+                </div>
+              )}
 
               {/* FL Status Panel */}
               <div className="glass-panel" style={{ padding: '24px' }}>
@@ -450,7 +524,7 @@ export default function Dashboard({ hospital, onLogout }) {
                     </button>
                   </div>
                 )}
-                
+
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                   <StatusRow active={flStatus === 'training' || flStatus === 'complete'} icon={<Database size={18} />} text="Saving securely to Local EHR" />
                   <StatusRow active={flStatus === 'training' || flStatus === 'complete'} icon={<CheckSquare2 size={18} />} text="Training Local PyTorch Model" loading={flStatus === 'training'} />
@@ -461,10 +535,10 @@ export default function Dashboard({ hospital, onLogout }) {
                       flStatus === 'complete'
                         ? 'TLS Encrypted Global Sync (Flower) - Done'
                         : flStatus === 'training'
-                        ? 'TLS Encrypted Global Sync (Flower) - In Progress'
-                        : flStatus === 'error'
-                        ? 'TLS Encrypted Global Sync (Flower) - Stopped (error)'
-                        : 'TLS Encrypted Global Sync (Flower) - Pending'
+                          ? 'TLS Encrypted Global Sync (Flower) - In Progress'
+                          : flStatus === 'error'
+                            ? 'TLS Encrypted Global Sync (Flower) - Stopped (error)'
+                            : 'TLS Encrypted Global Sync (Flower) - Pending'
                     }
                     loading={flStatus === 'training'}
                   />
@@ -517,12 +591,12 @@ function isHighRiskLabel(label) {
 
 function StatusRow({ active, icon, text, loading }) {
   return (
-    <div style={{ 
-      display: 'flex', 
-      alignItems: 'center', 
-      gap: '12px', 
-      padding: '12px', 
-      borderRadius: '8px', 
+    <div style={{
+      display: 'flex',
+      alignItems: 'center',
+      gap: '12px',
+      padding: '12px',
+      borderRadius: '8px',
       background: active ? 'rgba(14, 165, 233, 0.1)' : 'rgba(255,255,255,0.02)',
       border: `1px solid ${active ? 'var(--primary-glow)' : 'transparent'}`,
       color: active ? 'white' : 'var(--text-muted)',

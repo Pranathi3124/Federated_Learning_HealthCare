@@ -1,0 +1,30 @@
+{
+    "HOSP-001": {
+        "score": 1.0,
+        "history": [
+            1.0
+        ],
+        "last_accuracy": 0.0
+    },
+    "HOSP-002": {
+        "score": 1.0,
+        "history": [
+            1.0
+        ],
+        "last_accuracy": 0.0
+    },
+    "HOSP-003": {
+        "score": 1.0,
+        "history": [
+            1.0
+        ],
+        "last_accuracy": 0.0
+    },
+    "HOSP-004": {
+        "score": 1.0,
+        "history": [
+            1.0
+        ],
+        "last_accuracy": 0.0
+    }
+}

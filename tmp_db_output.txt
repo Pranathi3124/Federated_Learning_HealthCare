@@ -1,0 +1,33 @@
+
+============================================================
+DATABASE: hospital.db
+============================================================
+Tables found: ['hospitals']
+
+  TABLE: hospitals
+    col: id | type: VARCHAR [PK] NOT NULL
+    col: name | type: VARCHAR
+    col: region | type: VARCHAR
+    col: created_at | type: DATETIME DEFAULT CURRENT_TIMESTAMP
+    col: updated_at | type: DATETIME
+  Total rows: 0
+
+============================================================
+DATABASE: hospital_fl.db
+============================================================
+Tables found: ['hospitals']
+
+  TABLE: hospitals
+    col: id | type: VARCHAR [PK] NOT NULL
+    col: name | type: VARCHAR NOT NULL
+    col: region | type: VARCHAR NOT NULL
+    col: hashed_password | type: VARCHAR NOT NULL
+    col: role | type: VARCHAR
+    col: is_active | type: BOOLEAN
+    col: created_at | type: DATETIME
+    col: updated_at | type: DATETIME
+  Total rows: 7
+  Column names: ['id', 'name', 'region', 'hashed_password', 'role', 'is_active', 'created_at', 'updated_at']
+  Row: ['HOSP-001', 'Central Medical Hospital', 'North', '$pbkdf2-sha256$29000$fM/5P2fsfY.REmJMKWXMmQ$9S820A...', 'hospital', '1', '2026-03-29 08:59:10.943215', '2026-03-29 08:59:10.943215']
+  Row: ['HOSP-002', 'Sunrise Healthcare Centre', 'East', '$pbkdf2-sha256$29000$gRDi3LuXsnaOMab0fu89Zw$T5wv9c...', 'hospital', '1', '2026-03-29 08:59:10.943215', '2026-03-29 08:59:10.943215']
+  Row: ['HOSP-003', 'Metropolitan Health Institute', 'West', '$pbkdf2-sha256$29000$DsEY4xxjbC3FuNc65zzHGA$tUKFyl...', 'hospital', '1', '2026-03-29 08:59:10.943215', '2026-03-29 08:59:10.943215']

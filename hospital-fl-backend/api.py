@@ -14,6 +14,8 @@ import subprocess
 import threading
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import random
+from datetime import datetime
 
 from model import HealthNet
 from evaluator import ModelEvaluator
@@ -212,7 +214,9 @@ async def predict_and_save(patient: PatientData, background_tasks: BackgroundTas
             "slope": patient.slope,
             "ca": patient.ca,
             "thal": patient.thal,
-            "result": prediction
+            "result": prediction,
+            "timestamp": datetime.now().isoformat()[:10], # Keep just the YYYY-MM-DD
+            "assigned_doctor": random.choice(["DOC-001", "DOC-002", "DOC-003"])
         }])
         
         if os.path.exists(csv_path):

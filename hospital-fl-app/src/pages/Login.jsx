@@ -4,6 +4,7 @@ import { Activity, Shield, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { validateCredentials, saveAuthToStorage } from '../auth';
 
 export default function Login({ onLogin }) {
+  const [role, setRole] = useState('admin');
   const [hospitalId, setHospitalId] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -21,6 +22,12 @@ export default function Login({ onLogin }) {
 
     if (!result.valid) {
       setError(result.message);
+      setLoading(false);
+      return;
+    }
+
+    if (result.hospital.role !== role) {
+      setError(`Access denied. Please ensure you are logging in with ${role === 'admin' ? 'an admin' : 'a doctor'} account.`);
       setLoading(false);
       return;
     }
@@ -69,13 +76,32 @@ export default function Login({ onLogin }) {
           </div>
         )}
 
+        <div style={{ display: 'flex', background: 'rgba(0,0,0,0.2)', padding: '6px', borderRadius: '12px', marginBottom: '24px' }}>
+          <button 
+            type="button"
+            onClick={() => { setRole('admin'); setHospitalId(''); setPassword(''); setError(''); }}
+            style={{ flex: 1, padding: '10px', borderRadius: '8px', border: 'none', background: role === 'admin' ? 'var(--primary)' : 'transparent', color: role === 'admin' ? 'white' : 'var(--text-muted)', cursor: 'pointer', fontWeight: '500', transition: 'all 0.2s' }}
+          >
+            Hospital Admin
+          </button>
+          <button 
+            type="button"
+            onClick={() => { setRole('doctor'); setHospitalId(''); setPassword(''); setError(''); }}
+            style={{ flex: 1, padding: '10px', borderRadius: '8px', border: 'none', background: role === 'doctor' ? 'var(--primary)' : 'transparent', color: role === 'doctor' ? 'white' : 'var(--text-muted)', cursor: 'pointer', fontWeight: '500', transition: 'all 0.2s' }}
+          >
+            Doctor
+          </button>
+        </div>
+
         <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           <div>
-            <label style={{ display: 'block', marginBottom: '8px', fontSize: '0.875rem', color: 'var(--text-muted)' }}>Username</label>
+            <label style={{ display: 'block', marginBottom: '8px', fontSize: '0.875rem', color: 'var(--text-muted)' }}>
+              {role === 'admin' ? 'Admin ID' : 'Doctor ID'}
+            </label>
             <input 
               type="text" 
               className="input-field" 
-              placeholder="Enter valid hospital ID" 
+              placeholder={role === 'admin' ? "Enter Admin ID (e.g., HOSP-001)" : "Enter Doctor ID (e.g., DOC-001)"}
               value={hospitalId}
               onChange={(e) => setHospitalId(e.target.value)}
               disabled={loading}

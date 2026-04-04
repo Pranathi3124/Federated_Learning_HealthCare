@@ -37,7 +37,29 @@ export const VALID_CREDENTIALS = {
   'Hospital_C': {
     password: 'password789',
     hospital_name: 'Hospital Node C',
-    region: 'Region C'
+    region: 'Region C',
+    role: 'admin'
+  },
+  'DOC-001': {
+    password: 'doctor',
+    hospital_name: 'Central Medical Hospital',
+    region: 'North',
+    role: 'doctor',
+    hospital_id: 'HOSP-001'
+  },
+  'DOC-002': {
+    password: 'doctor',
+    hospital_name: 'Central Medical Hospital',
+    region: 'North',
+    role: 'doctor',
+    hospital_id: 'HOSP-001'
+  },
+  'DOC-003': {
+    password: 'doctor',
+    hospital_name: 'Central Medical Hospital',
+    region: 'North',
+    role: 'doctor',
+    hospital_id: 'HOSP-001'
   }
 };
 
@@ -75,9 +97,11 @@ export function validateCredentials(hospitalId, password) {
     valid: true,
     message: 'Authentication successful',
     hospital: {
-      id: hospitalId,
+      id: credentials.hospital_id || hospitalId,
+      userId: hospitalId,
       name: credentials.hospital_name,
       region: credentials.region,
+      role: credentials.role || 'admin',
       timestamp: new Date().toISOString(),
       session_id: generateSessionId()
     }

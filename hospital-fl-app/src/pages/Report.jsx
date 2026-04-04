@@ -117,46 +117,48 @@ const Report = ({ data, hospital, onClose }) => {
           <h3 style={{ margin: 0, fontSize: '1.125rem', fontWeight: 600, color: '#0f172a' }}>Cardiology Report Preview</h3>
         </div>
         
-        <div style={{ display: 'flex', gap: '8px' }}>
-          <button 
-            onClick={() => window.print()}
-            className="btn-secondary"
-            style={{ 
-              display: 'flex', 
-              alignItems: 'center', 
-              gap: '8px',
-              padding: '8px 16px',
-              fontSize: '0.875rem'
-            }}
-          >
-            <Printer size={16} /> Print / Save as PDF
-          </button>
-          
-          <button 
-            onClick={handleDownloadPDF}
-            className="btn-primary"
-            disabled={isGenerating}
-            style={{ 
-              display: 'flex', 
-              alignItems: 'center', 
-              gap: '8px',
-              padding: '8px 16px',
-              fontSize: '0.875rem',
-              background: isGenerating ? '#94a3b8' : 'var(--primary)',
-              opacity: isGenerating ? 0.7 : 1
-            }}
-          >
-            {isGenerating ? (
-              <>
-                <RefreshCw size={16} className="spin-icon" /> Generating...
-              </>
-            ) : (
-              <>
-                <Download size={16} /> Download
-              </>
-            )}
-          </button>
-        </div>
+        {hospital?.role !== 'doctor' && (
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <button 
+              onClick={() => window.print()}
+              className="btn-secondary"
+              style={{ 
+                display: 'flex', 
+                alignItems: 'center', 
+                gap: '8px',
+                padding: '8px 16px',
+                fontSize: '0.875rem'
+              }}
+            >
+              <Printer size={16} /> Print / Save as PDF
+            </button>
+            
+            <button 
+              onClick={handleDownloadPDF}
+              className="btn-primary"
+              disabled={isGenerating}
+              style={{ 
+                display: 'flex', 
+                alignItems: 'center', 
+                gap: '8px',
+                padding: '8px 16px',
+                fontSize: '0.875rem',
+                background: isGenerating ? '#94a3b8' : 'var(--primary)',
+                opacity: isGenerating ? 0.7 : 1
+              }}
+            >
+              {isGenerating ? (
+                <>
+                  <RefreshCw size={16} className="spin-icon" /> Generating...
+                </>
+              ) : (
+                <>
+                  <Download size={16} /> Download
+                </>
+              )}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* The Actual Report Content */}

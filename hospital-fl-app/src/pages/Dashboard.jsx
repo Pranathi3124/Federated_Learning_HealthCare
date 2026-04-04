@@ -6,8 +6,9 @@ export default function Dashboard({ hospital, onLogout }) {
   const [patients, setPatients] = useState([]);
   const [dbLoading, setDbLoading] = useState(false);
   const [dbError, setDbError] = useState(null);
+  const [adminDateFilter, setAdminDateFilter] = useState('');
 
-  const [currentView, setCurrentView] = useState('predict'); // 'database' or 'predict'
+  const [currentView, setCurrentView] = useState(hospital?.role === 'doctor' ? 'database' : 'predict'); // 'database' or 'predict'
   const [formData, setFormData] = useState({
     age: '', sex: '', cp: '', trestbps: '', chol: '', fbs: '', restecg: '',
     thalach: '', exang: '', oldpeak: '', slope: '', ca: '', thal: ''
@@ -37,7 +38,16 @@ export default function Dashboard({ hospital, onLogout }) {
       );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      setPatients(Array.isArray(data) ? data : []);
+      
+      let filteredData = Array.isArray(data) ? data : [];
+      if (hospital?.role === 'doctor') {
+        const todayStr = new Date().toISOString().slice(0, 10);
+        filteredData = filteredData.filter(p => p.timestamp === todayStr && p.assigned_doctor === hospital.userId);
+      } else if (adminDateFilter) {
+        filteredData = filteredData.filter(p => p.timestamp === adminDateFilter);
+      }
+      
+      setPatients(filteredData);
     } catch (e) {
       console.error('Records fetch error:', e);
       if (!silent) {
@@ -47,7 +57,7 @@ export default function Dashboard({ hospital, onLogout }) {
     } finally {
       if (!silent) setDbLoading(false);
     }
-  }, [hospital?.id]);
+  }, [hospital?.id, hospital?.role, hospital?.userId, adminDateFilter]);
 
   useEffect(() => {
     if (currentView === 'database') {
@@ -173,13 +183,36 @@ export default function Dashboard({ hospital, onLogout }) {
     }
   };
 
+  const handleViewHistoricalReport = (patientRow) => {
+    setReportData({
+      age: patientRow.age,
+      sex: String(patientRow.sex),
+      cp: String(patientRow.cp),
+      trestbps: String(patientRow.trestbps),
+      chol: String(patientRow.chol),
+      fbs: String(patientRow.fbs),
+      restecg: String(patientRow.restecg),
+      thalach: String(patientRow.thalach),
+      exang: String(patientRow.exang),
+      oldpeak: String(patientRow.oldpeak),
+      slope: String(patientRow.slope),
+      ca: String(patientRow.ca),
+      thal: String(patientRow.thal),
+      prediction: patientRow.result_label || (patientRow.result == 1 ? 'Positive (High Risk)' : 'Negative (Low Risk)'),
+      probability: 0.85, 
+      date: patientRow.timestamp ? new Date(patientRow.timestamp).toLocaleDateString() : new Date().toLocaleDateString(), 
+      reportId: `REP-${String(patientRow.row).padStart(6, '0')}`
+    });
+    setShowReport(true);
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh', padding: '24px' }}>
       {/* Header */}
       <header className="glass-panel" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 24px', marginBottom: '24px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <Activity color="var(--primary)" size={28} />
-          <h2 style={{ margin: 0 }}>HealthFed AI <span style={{ color: 'var(--text-muted)', fontSize: '1rem', fontWeight: '400', marginLeft: '12px' }}>| {hospital.name}</span></h2>
+          <h2 style={{ margin: 0 }}>HealthFed AI <span style={{ color: 'var(--text-muted)', fontSize: '1rem', fontWeight: '400', marginLeft: '12px' }}>| {hospital.name} ({hospital.role === 'doctor' ? 'Doctor' : 'Admin'})</span></h2>
         </div>
         <button className="btn-secondary" onClick={onLogout} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <LogOut size={16} /> Secure Logout
@@ -207,25 +240,27 @@ export default function Dashboard({ hospital, onLogout }) {
             }}
           >
             <Database size={20} />
-            View Database
+            {hospital?.role === 'doctor' ? 'View Patient Reports' : 'View Database'}
           </button>
 
-          <button
-            className={`btn-secondary ${currentView === 'predict' ? 'active' : ''}`}
-            onClick={() => setCurrentView('predict')}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '12px',
-              width: '100%',
-              justifyContent: 'flex-start',
-              background: currentView === 'predict' ? 'rgba(14, 165, 233, 0.1)' : 'transparent',
-              border: currentView === 'predict' ? '1px solid var(--primary)' : '1px solid var(--surface-border)'
-            }}
-          >
-            <UserPlus size={20} />
-            Predict New Patient
-          </button>
+          {hospital?.role !== 'doctor' && (
+            <button
+              className={`btn-secondary ${currentView === 'predict' ? 'active' : ''}`}
+              onClick={() => setCurrentView('predict')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '12px',
+                width: '100%',
+                justifyContent: 'flex-start',
+                background: currentView === 'predict' ? 'rgba(14, 165, 233, 0.1)' : 'transparent',
+                border: currentView === 'predict' ? '1px solid var(--primary)' : '1px solid var(--surface-border)'
+              }}
+            >
+              <UserPlus size={20} />
+              Predict New Patient
+            </button>
+          )}
         </div>
 
         {/* Right Content Area */}
@@ -238,22 +273,34 @@ export default function Dashboard({ hospital, onLogout }) {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                   <Database color="var(--primary)" />
                   <div>
-                    <h3 style={{ margin: 0 }}>Local Patient Database</h3>
+                    <h3 style={{ margin: 0 }}>{hospital?.role === 'doctor' ? 'Clinical Reports' : 'Local Patient Database'}</h3>
                     <p style={{ margin: '6px 0 0 0', fontSize: '0.8125rem', color: 'var(--text-muted)' }}>
-                      Rows match your hospital EHR file on the server (oldest at top, new saves at bottom).
+                      {hospital?.role === 'doctor' ? 'Generated AI diagnostic reports for patients at this facility.' : 'Rows match your hospital EHR file on the server (oldest at top, new saves at bottom).'}
                     </p>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={() => loadRecords()}
-                  disabled={dbLoading}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}
-                >
-                  <RefreshCw size={16} className={dbLoading ? 'spin-icon' : ''} />
-                  Refresh
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                  {hospital?.role !== 'doctor' && (
+                    <input 
+                      type="date" 
+                      className="input-field" 
+                      style={{ padding: '6px 12px', minHeight: '36px', width: 'auto' }}
+                      value={adminDateFilter}
+                      onChange={(e) => setAdminDateFilter(e.target.value)}
+                      title="Filter database by prediction date"
+                    />
+                  )}
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => loadRecords()}
+                    disabled={dbLoading}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', minHeight: '36px' }}
+                  >
+                    <RefreshCw size={16} className={dbLoading ? 'spin-icon' : ''} />
+                    Refresh
+                  </button>
+                </div>
               </div>
 
               {dbError && (
@@ -266,29 +313,40 @@ export default function Dashboard({ hospital, onLogout }) {
                 <div className="database-empty">Loading records…</div>
               ) : patients.length === 0 ? (
                 <div className="database-empty">
-                  No saved patients yet for <strong style={{ color: 'var(--text-main)' }}>{hospital?.id}</strong>.
-                  Use <em>Predict New Patient</em> to add the first record.
+                  {hospital?.role === 'doctor' ? (
+                    <>No reports have been assigned to you today.</>
+                  ) : (
+                    <>
+                      No saved patients yet for <strong style={{ color: 'var(--text-main)' }}>{hospital?.id}</strong>.
+                      Use <em>Predict New Patient</em> to add the first record.
+                    </>
+                  )}
                 </div>
               ) : (
                 <div className="database-scroll" style={{ flex: 1, minHeight: '200px' }}>
                   <table className="data-table data-table--compact">
                     <thead>
                       <tr>
-                        <th>#</th>
-                        <th>Age</th>
-                        <th>Gender</th>
-                        <th>CP</th>
-                        <th>BP</th>
-                        <th>Chol</th>
-                        <th>FBS</th>
-                        <th>ECG</th>
-                        <th>Thalach</th>
-                        <th>Exang</th>
-                        <th>Oldpeak</th>
-                        <th>Slope</th>
-                        <th>Ca</th>
-                        <th>Thal</th>
+                        <th>Patient ID</th>
+                        {hospital?.role !== 'doctor' && (
+                          <>
+                            <th>Age</th>
+                            <th>Gender</th>
+                            <th>CP</th>
+                            <th>BP</th>
+                            <th>Chol</th>
+                            <th>FBS</th>
+                            <th>ECG</th>
+                            <th>Thalach</th>
+                            <th>Exang</th>
+                            <th>Oldpeak</th>
+                            <th>Slope</th>
+                            <th>Ca</th>
+                            <th>Thal</th>
+                          </>
+                        )}
                         <th>Result</th>
+                        <th>Action</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -297,24 +355,37 @@ export default function Dashboard({ hospital, onLogout }) {
                         const high = isHighRiskLabel(label);
                         return (
                           <tr key={`${p.row}-${p.age}-${p.trestbps}`}>
-                            <td>{p.row}</td>
-                            <td>{formatCell(p.age)}</td>
-                            <td>{formatSex(p.sex)}</td>
-                            <td>{formatCell(p.cp)}</td>
-                            <td>{formatCell(p.trestbps)}</td>
-                            <td>{formatCell(p.chol)}</td>
-                            <td>{formatCell(p.fbs)}</td>
-                            <td>{formatCell(p.restecg)}</td>
-                            <td>{formatCell(p.thalach)}</td>
-                            <td>{formatCell(p.exang)}</td>
-                            <td>{formatCell(p.oldpeak)}</td>
-                            <td>{formatCell(p.slope)}</td>
-                            <td>{formatCell(p.ca)}</td>
-                            <td>{formatCell(p.thal)}</td>
+                            <td><strong style={{ color: 'var(--text-main)' }}>PAT-{String(p.row).padStart(4, '0')}</strong></td>
+                            {hospital?.role !== 'doctor' && (
+                              <>
+                                <td>{formatCell(p.age)}</td>
+                                <td>{formatSex(p.sex)}</td>
+                                <td>{formatCell(p.cp)}</td>
+                                <td>{formatCell(p.trestbps)}</td>
+                                <td>{formatCell(p.chol)}</td>
+                                <td>{formatCell(p.fbs)}</td>
+                                <td>{formatCell(p.restecg)}</td>
+                                <td>{formatCell(p.thalach)}</td>
+                                <td>{formatCell(p.exang)}</td>
+                                <td>{formatCell(p.oldpeak)}</td>
+                                <td>{formatCell(p.slope)}</td>
+                                <td>{formatCell(p.ca)}</td>
+                                <td>{formatCell(p.thal)}</td>
+                              </>
+                            )}
                             <td>
                               <span className={`status-badge ${high ? 'status-negative' : 'status-positive'}`}>
                                 {label}
                               </span>
+                            </td>
+                            <td>
+                              <button
+                                className="btn-secondary"
+                                style={{ padding: '4px 8px', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '4px' }}
+                                onClick={() => handleViewHistoricalReport(p)}
+                              >
+                                <FileText size={14} /> Report
+                              </button>
                             </td>
                           </tr>
                         );
@@ -456,58 +527,6 @@ export default function Dashboard({ hospital, onLogout }) {
                 )}
               </div>
 
-              {/* Report Modal */}
-              {showReport && reportData && (
-                <div style={{
-                  position: 'fixed',
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  background: 'rgba(0,0,0,0.85)',
-                  display: 'flex',
-                  justifyContent: 'center',
-                  alignItems: 'center',
-                  zIndex: 1000,
-                  padding: '20px'
-                }}>
-                  <div className="glass-panel" style={{
-                    width: '100%',
-                    maxWidth: '900px',
-                    maxHeight: '90vh',
-                    overflowY: 'auto',
-                    position: 'relative',
-                    padding: 0,
-                    background: 'white',
-                    color: '#334155'
-                  }}>
-                    <button
-                      onClick={() => setShowReport(false)}
-                      style={{
-                        position: 'absolute',
-                        top: '16px',
-                        right: '16px',
-                        background: '#f1f5f9',
-                        border: 'none',
-                        borderRadius: '50%',
-                        width: '32px',
-                        height: '32px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        cursor: 'pointer',
-                        color: '#64748b',
-                        zIndex: 10
-                      }}
-                    >
-                      <X size={20} />
-                    </button>
-
-                    <Report data={reportData} hospital={hospital} onClose={() => setShowReport(false)} />
-                  </div>
-                </div>
-              )}
-
               {/* FL Status Panel */}
               <div className="glass-panel" style={{ padding: '24px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '20px' }}>
@@ -557,6 +576,59 @@ export default function Dashboard({ hospital, onLogout }) {
               </div>
             </>
           )}
+
+          {/* Report Modal (Global to Right Content) */}
+          {showReport && reportData && (
+            <div style={{
+              position: 'fixed',
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              background: 'rgba(0,0,0,0.85)',
+              display: 'flex',
+              justifyContent: 'center',
+              alignItems: 'center',
+              zIndex: 1000,
+              padding: '20px'
+            }}>
+              <div className="glass-panel" style={{
+                width: '100%',
+                maxWidth: '900px',
+                maxHeight: '90vh',
+                overflowY: 'auto',
+                position: 'relative',
+                padding: 0,
+                background: 'white',
+                color: '#334155'
+              }}>
+                <button
+                  onClick={() => setShowReport(false)}
+                  style={{
+                    position: 'absolute',
+                    top: '16px',
+                    right: '16px',
+                    background: '#f1f5f9',
+                    border: 'none',
+                    borderRadius: '50%',
+                    width: '32px',
+                    height: '32px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                    color: '#64748b',
+                    zIndex: 10
+                  }}
+                >
+                  <X size={20} />
+                </button>
+
+                <Report data={reportData} hospital={hospital} onClose={() => setShowReport(false)} />
+              </div>
+            </div>
+          )}
+
         </div>
       </div>
     </div>

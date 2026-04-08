@@ -1,6 +1,6 @@
 """
 Production-ready startup and initialization script
-Verifies environment, starts all services
+Verifies environment, starts all services (API only now, FL Server is ephemeral)
 """
 import subprocess
 import sys
@@ -44,15 +44,6 @@ def check_certificates():
     logger.info("[OK] Certificates verified")
     return True
 
-def start_fl_server():
-    """Start Flask server"""
-    logger.info("Starting FL Server on port 8080...")
-    return subprocess.Popen(
-        [sys.executable, "server.py"],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE
-    )
-
 def start_api_server():
     """Start FastAPI server"""
     logger.info("Starting API Server on port 8000...")
@@ -78,9 +69,6 @@ def main():
     logger.info("\nStarting services...")
     
     try:
-        server_proc = start_fl_server()
-        time.sleep(2)  # Give server time to start
-        
         api_proc = start_api_server()
         time.sleep(2)
         
@@ -88,10 +76,9 @@ def main():
         logger.info("[OK] ALL SERVICES STARTED SUCCESSFULLY")
         logger.info("=" * 70)
         logger.info("\nServices running:")
-        logger.info("  - Flower FL Server: 0.0.0.0:8080")
         logger.info("  - FastAPI Server:  127.0.0.1:8000")
         logger.info("\nAPI Endpoints:")
-        logger.info("  - POST /predict   - Predict and trigger FL")
+        logger.info("  - POST /predict   - Predict and trigger FL (starts ephemeral FL Server)")
         logger.info("  - GET  /status    - Check training status")
         logger.info("  - GET  /metrics   - Get model metrics")
         logger.info("  - GET  /health    - Health check")
@@ -104,9 +91,7 @@ def main():
                 time.sleep(1)
         except KeyboardInterrupt:
             logger.info("\nShutting down...")
-            server_proc.terminate()
             api_proc.terminate()
-            server_proc.wait()
             api_proc.wait()
             logger.info("[OK] Services stopped")
             

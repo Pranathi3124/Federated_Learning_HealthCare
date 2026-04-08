@@ -1,6 +1,6 @@
 """
 Hospital Federated Learning API Server
-FastAPI backend for coordinating federated training and predictions
+FastAPI backend - Multi-Disease Support with Specialist Routing
 """
 from fastapi import FastAPI, BackgroundTasks, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,9 +13,10 @@ import json
 import subprocess
 import threading
 import sys
+import glob
 from concurrent.futures import ThreadPoolExecutor, as_completed
-import random
 from datetime import datetime
+from typing import Optional, Any, Dict
 
 from model import HealthNet
 from evaluator import ModelEvaluator
@@ -23,26 +24,24 @@ from test_set import create_holdout_test_set
 from logger_config import setup_logging
 import fl_config
 from federated_data import partition_bootstrap_on_startup
+from data_loader import DISEASE_FEATURES, get_norm
 
 logger = setup_logging('API')
 BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
 
-# Define lifespan handler before app initialization
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Lifespan context manager for startup and shutdown events"""
-    # Startup
     logger.info("=== Hospital FL API Starting ===")
     create_holdout_test_set()
     partition_bootstrap_on_startup(fl_config.FEDERATED_HOSPITAL_IDS)
     logger.info("System initialized successfully")
     yield
-    # Shutdown
     logger.info("Hospital FL API shutting down...")
 
-app = FastAPI(title="Hospital FL API", version="1.0.0", lifespan=lifespan)
 
-# CORS Configuration
+app = FastAPI(title="Hospital FL API", version="2.0.0", lifespan=lifespan)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -51,52 +50,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Request/Response Models
+# --- Generic flexible model for /predict ---
 class PatientData(BaseModel):
     hospital_id: str
-    age: float
-    sex: int  # 0=female, 1=male
-    cp: int  # chest pain type (0-3)
-    trestbps: float  # resting blood pressure
-    chol: float  # cholesterol
-    fbs: int  # fasting blood sugar (0-1)
-    restecg: int  # resting ECG (0-2)
-    thalach: float  # max heart rate
-    exang: int  # exercise induced angina (0-1)
-    oldpeak: float  # ST depression
-    slope: int  # slope of peak exercise ST (0-2)
-    ca: int  # number of major vessels (0-3)
-    thal: int  # thalassemia (3,6,7)
-    
-    model_config = ConfigDict(
-        json_schema_extra={
-            "example": {
-                "hospital_id": "Hospital_A",
-                "age": 45.0,
-                "sex": 1,
-                "cp": 1,
-                "trestbps": 120.0,
-                "chol": 210.0,
-                "fbs": 0,
-                "restecg": 0,
-                "thalach": 150.0,
-                "exang": 0,
-                "oldpeak": 1.2,
-                "slope": 1,
-                "ca": 0,
-                "thal": 3
-            }
-        }
-    )
-
-class AuthRequest(BaseModel):
-    hospital_id: str
-    password: str
-
-class AuthResponse(BaseModel):
-    valid: bool
-    message: str
-    hospital: dict = None
+    disease: str = "heart"
+    fields: Dict[str, Any]
 
 class PredictionResponse(BaseModel):
     prediction: str
@@ -120,279 +78,203 @@ class MetricsResponse(BaseModel):
     false_negatives: int
     n_samples: int
 
-# Global training status
-training_status = {
-    "status": "idle",  # idle, training, complete, error
-    "current_hospital": None,
-    "last_update": None,
-    "error_message": None
-}
-
-# Training lock
+training_status = {"status": "idle", "current_hospital": None, "last_update": None, "error_message": None}
 training_lock = threading.Lock()
+
+
+def get_specialist(hospital_id: str, disease: str) -> str:
+    """Matches the ID format in auth.js: DOC-[DIS]-[HOSP_NUM]"""
+    # Extract number (e.g., '001' from 'HOSP-001')
+    import re
+    match = re.search(r'(\d+)', hospital_id)
+    h_num = match.group(1) if match else "001"
+    
+    prefix_map = {
+        "heart": "HRT",
+        "cancer": "ONC",
+        "anaemia": "HEM",
+        "kidney": "NEP"
+    }
+    prefix = prefix_map.get(disease.lower(), "GEN")
+    return f"DOC-{prefix}-{h_num}"
+
+
+def _fields_to_input_vector(disease: str, fields: dict) -> list:
+    feat_info = DISEASE_FEATURES.get(disease, DISEASE_FEATURES['heart'])
+    feat_cols = feat_info['feature_cols']
+    vec = []
+    for col in feat_cols:
+        if col.startswith('_f'):
+            vec.append(0.0)
+            continue
+        val = fields.get(col, fields.get(col.replace(' ', '_'), 0.0))
+        try:
+            vec.append(float(val))
+        except:
+            vec.append(0.0)
+    while len(vec) < 13:
+        vec.append(0.0)
+    return vec[:13]
+
 
 @app.get("/records")
 def get_hospital_records(hospital_id: str):
-    """
-    Return rows from this hospital's local EHR CSV in file order
-    (oldest first, new appends at bottom — matches pandas concat behavior).
-    """
     safe_id = hospital_id.replace(" ", "_")
-    csv_path = f"data_{safe_id}.csv"
-    if not os.path.exists(csv_path):
-        logger.debug(f"No EHR file yet for {hospital_id}")
-        return []
+    all_records = []
 
-    df = pd.read_csv(csv_path)
-    records = json.loads(df.to_json(orient="records"))
-    for idx, row in enumerate(records):
-        row["row"] = idx + 1
-        res = row.get("result")
+    # 1. Search for data_HOSP-XXX_disease.csv
+    csv_paths = glob.glob(os.path.join(BACKEND_DIR, f"data_{safe_id}_*.csv"))
+    
+    # 2. Check for the non-suffixed version data_HOSP-XXX.csv (Treat as Heart)
+    base_csv = os.path.join(BACKEND_DIR, f"data_{safe_id}.csv")
+    if os.path.exists(base_csv) and base_csv not in csv_paths:
+        csv_paths.append(base_csv)
+
+    for csv_path in sorted(csv_paths):
+        fname = os.path.basename(csv_path)
+        # Try to extract disease suffix
+        parts = fname.replace(".csv", "").split("_")
+        if len(parts) >= 3:
+            disease_part = parts[-1].lower()
+        else:
+            disease_part = "heart" # Default for data_HOSP-001.csv
+            
+        if disease_part not in ('heart', 'kidney', 'cancer', 'anaemia'):
+            disease_part = "heart"
+
         try:
-            ri = int(float(res))
-            row["result_label"] = "Positive (High Risk)" if ri == 1 else "Negative (Low Risk)"
-        except (TypeError, ValueError):
-            row["result_label"] = "—" if res is None else str(res)
+            df = pd.read_csv(csv_path)
+            if df.empty: continue
+            
+            # Clean up records
+            records = json.loads(df.to_json(orient="records"))
+            for row in records:
+                row['disease'] = disease_part.capitalize()
+                res = row.get("result")
+                try:
+                    ri = int(float(res))
+                    row["result_label"] = "Positive (High Risk)" if ri == 1 else "Negative (Low Risk)"
+                except:
+                    row["result_label"] = str(res)
+                
+                if not row.get('assigned_doctor'):
+                    row['assigned_doctor'] = get_specialist(hospital_id, disease_part)
+                all_records.append(row)
+        except Exception as e:
+            logger.error(f"Error reading {csv_path}: {e}")
 
-    logger.debug(f"Returned {len(records)} EHR rows for {hospital_id}")
-    return records
+    # Sort and add row numbers
+    all_records.sort(key=lambda x: str(x.get('timestamp', '')), reverse=True)
+    for idx, row in enumerate(all_records):
+        row["row"] = idx + 1
+    return all_records
 
 
 @app.post("/predict", response_model=PredictionResponse)
 async def predict_and_save(patient: PatientData, background_tasks: BackgroundTasks):
-    """
-    Predict disease risk for new patient and save to local EHR.
-    Triggers federated learning cycle.
-    """
     try:
-        logger.info(f"New prediction request from {patient.hospital_id}: Age={patient.age}, Sex={patient.sex}, CP={patient.cp}, BP={patient.trestbps}, Chol={patient.chol}")
+        disease = patient.disease.lower()
+        model_path = f'global_model_{disease}.pth'
         
-        # Step 1: Load global model or initialize fresh
-        try:
-            net = HealthNet()
-            if os.path.exists('global_model.pth'):
-                net.load_state_dict(torch.load('global_model.pth', map_location='cpu'))
-                logger.info("Loaded global model for prediction")
-            else:
-                logger.info("No global model yet, using initialized model")
-            net.eval()
-        except Exception as e:
-            logger.error(f"Model loading error: {e}")
-            net = HealthNet()
-            net.eval()
+        net = HealthNet()
+        if os.path.exists(model_path):
+            net.load_state_dict(torch.load(model_path, map_location='cpu'))
+        net.eval()
+
+        raw_vec = _fields_to_input_vector(disease, patient.fields)
+        norm = get_norm(disease)
+        norm_vec = [raw_vec[i] / norm[i] if norm[i] != 0 else raw_vec[i] for i in range(13)]
         
-        # Step 2: Run inference with all features
-        x = torch.Tensor([
-            [patient.age / 100.0, patient.sex / 1.0, patient.cp / 3.0, 
-             patient.trestbps / 200.0, patient.chol / 400.0, patient.fbs / 1.0,
-             patient.restecg / 2.0, patient.thalach / 200.0, patient.exang / 1.0,
-             patient.oldpeak / 10.0, patient.slope / 2.0, patient.ca / 3.0, patient.thal / 7.0]
-        ])
         with torch.no_grad():
-            output = net(x)
+            output = net(torch.Tensor([norm_vec]))
             probability = float(output.item())
-        
-        # Step 3: Classify
+
         prediction = 1 if probability > 0.5 else 0
         prediction_str = "Positive (High Risk)" if prediction == 1 else "Negative (Low Risk)"
         
-        logger.info(f"Prediction: {prediction_str} (prob={probability:.4f})")
+        specialist = get_specialist(patient.hospital_id, disease)
+
+        # Save record
+        csv_path = f"data_{patient.hospital_id.replace(' ', '_')}_{disease}.csv"
+        new_row = {k: v for k, v in patient.fields.items() if not k.startswith('_')}
+        new_row["result"] = prediction
+        new_row["timestamp"] = datetime.now().isoformat()[:10]
+        new_row["assigned_doctor"] = specialist
         
-        # Step 4: Save to local hospital database with all features
-        csv_path = f"data_{patient.hospital_id.replace(' ', '_')}.csv"
-        new_record = pd.DataFrame([{
-            "age": patient.age,
-            "sex": patient.sex,
-            "cp": patient.cp,
-            "trestbps": patient.trestbps,
-            "chol": patient.chol,
-            "fbs": patient.fbs,
-            "restecg": patient.restecg,
-            "thalach": patient.thalach,
-            "exang": patient.exang,
-            "oldpeak": patient.oldpeak,
-            "slope": patient.slope,
-            "ca": patient.ca,
-            "thal": patient.thal,
-            "result": prediction,
-            "timestamp": datetime.now().isoformat()[:10], # Keep just the YYYY-MM-DD
-            "assigned_doctor": random.choice(["DOC-001", "DOC-002", "DOC-003"])
-        }])
-        
+        df_new = pd.DataFrame([new_row])
         if os.path.exists(csv_path):
             df = pd.read_csv(csv_path)
-            df = pd.concat([df, new_record], ignore_index=True)
+            df = pd.concat([df, df_new], ignore_index=True)
         else:
-            df = new_record
-        
+            df = df_new
         df.to_csv(csv_path, index=False)
-        logger.info(f"Patient saved to {csv_path}. Total records: {len(df)}")
-        
-        # Step 5: Queue FL training in background
-        background_tasks.add_task(trigger_fl_cycle, patient.hospital_id)
-        logger.info(f"FL cycle queued for {patient.hospital_id}")
-        
+
+        background_tasks.add_task(trigger_fl_cycle, patient.hospital_id, disease)
+
         return PredictionResponse(
             prediction=prediction_str,
             probability=probability,
             status="success",
-            message=f"Patient saved. Local EHR updated. FL training triggered."
+            message=f"Report sent to specialist {specialist}."
         )
-        
     except Exception as e:
-        logger.error(f"Prediction error: {e}", exc_info=True)
+        logger.error(f"Prediction error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
-@app.get("/status", response_model=StatusResponse)
+
+@app.get("/status")
 def get_status():
-    """Get current federated learning training status"""
-    status_msg = f"Status: {training_status['status']}"
-    if training_status['current_hospital']:
-        status_msg += f" | Hospital: {training_status['current_hospital']}"
-    if training_status['error_message']:
-        status_msg += f" | Error: {training_status['error_message']}"
-    
-    logger.debug(f"Status check: {status_msg}")
-    
-    return StatusResponse(
-        status=training_status['status'],
-        message=status_msg
-    )
+    return training_status
 
-@app.get("/metrics", response_model=MetricsResponse)
-def get_metrics():
-    """
-    Evaluate global model on central holdout test set.
-    Returns: Accuracy, Precision, Recall, F1-score, Confusion Matrix
-    """
-    try:
-        logger.info("Metrics request received")
-        
-        if not os.path.exists('global_model.pth'):
-            logger.warning("No global model available for evaluation")
-            return MetricsResponse(
-                accuracy=0.0, precision=0.0, recall=0.0, f1_score=0.0,
-                loss=0.0, true_positives=0, true_negatives=0,
-                false_positives=0, false_negatives=0, n_samples=0
-            )
-        
-        # Load model
-        net = HealthNet()
-        net.load_state_dict(torch.load('global_model.pth', map_location='cpu'))
-        net.eval()
-        
-        # Evaluate
-        metrics = ModelEvaluator.evaluate(net)
-        return MetricsResponse(**metrics)
-        
-    except Exception as e:
-        logger.error(f"Metrics calculation error: {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Metrics error: {str(e)}")
 
-@app.get("/health")
-def health_check():
-    """Health check endpoint"""
-    return {"status": "healthy"}
+@app.get("/metrics")
+def get_metrics(disease: str = "heart"):
+    model_path = f'global_model_{disease}.pth'
+    if not os.path.exists(model_path):
+        return {"accuracy": 0, "precision": 0, "recall": 0, "f1_score": 0, "loss": 0, "n_samples": 0}
+    net = HealthNet()
+    net.load_state_dict(torch.load(model_path, map_location='cpu'))
+    net.eval()
+    return ModelEvaluator.evaluate(net)
 
-def trigger_fl_cycle(hospital_id: str):
-    """
-    Background task: Trigger federated learning training for hospital.
-    Implements Steps 5-9 of the implementation plan:
-    - Local training with differential privacy
-    - Secure transmission to global server
-    - Global aggregation (FedAvg)
-    - Model redistribution
-    """
+
+@app.get("/disease_features")
+def get_disease_features():
+    res = {}
+    for d, info in DISEASE_FEATURES.items():
+        res[d] = {"feature_cols": [c for c in info['feature_cols'] if not c.startswith('_')], "n_features": info['n_features']}
+    return res
+
+
+def trigger_fl_cycle(hospital_id: str, disease: str):
     global training_status
-    
     with training_lock:
-        if training_status['status'] == 'training':
-            logger.warning(f"Training already in progress. Skipping {hospital_id}")
-            return
-        
+        if training_status['status'] == 'training': return
         training_status['status'] = 'training'
-        training_status['current_hospital'] = (
-            f"{hospital_id} (FedAvg × {len(fl_config.FEDERATED_HOSPITAL_IDS)} sites)"
-        )
-        training_status['error_message'] = None
-    
+        training_status['current_hospital'] = f"{hospital_id} ({disease})"
+
     try:
+        server_proc = subprocess.Popen([sys.executable, "server.py", "--disease", disease, "--rounds", "3"], cwd=BACKEND_DIR)
+        import time
+        time.sleep(2)
+        
         fed_ids = fl_config.FEDERATED_HOSPITAL_IDS
-        logger.info(
-            f"=== FL Training Started (triggered by {hospital_id}; "
-            f"{len(fed_ids)} hospitals in FedAvg: {fed_ids}) ==="
-        )
-
-        def _run_client(safe_hid: str):
-            return subprocess.run(
-                [sys.executable, os.path.join(BACKEND_DIR, "client.py"), safe_hid],
-                cwd=BACKEND_DIR,
-                capture_output=True,
-                text=True,
-                timeout=300,
-            )
-
-        errors = []
+        def run_c(hid):
+            subprocess.run([sys.executable, "client.py", "--hospital_id", hid.replace(" ", "_"), "--disease", disease], cwd=BACKEND_DIR)
+        
         with ThreadPoolExecutor(max_workers=len(fed_ids)) as pool:
-            future_map = {
-                pool.submit(_run_client, hid.replace(" ", "_")): hid for hid in fed_ids
-            }
-            for fut in as_completed(future_map):
-                hid = future_map[fut]
-                try:
-                    result = fut.result()
-                except subprocess.TimeoutExpired:
-                    errors.append(f"{hid}: timed out after 300s")
-                    continue
-                if result.returncode != 0:
-                    errors.append(f"{hid}:\n{result.stderr}")
-
-        if errors:
-            error_msg = "One or more hospital clients failed:\n" + "\n---\n".join(errors)
-            logger.error(error_msg)
-            with training_lock:
-                training_status['status'] = 'error'
-                training_status['error_message'] = error_msg
-            return
-
-        logger.info(f"FL training completed for federated network ({len(fed_ids)} hospitals)")
-        
-        # Evaluate global model
-        if os.path.exists('global_model.pth'):
-            logger.info("Evaluating updated global model...")
-            net = HealthNet()
-            net.load_state_dict(torch.load('global_model.pth', map_location='cpu'))
-            metrics = ModelEvaluator.evaluate(net)
-            logger.info(f"Global Model Metrics: Accuracy={metrics['accuracy']:.4f}, F1={metrics['f1_score']:.4f}")
-        
-        with training_lock:
-            training_status['status'] = 'complete'
-
-        logger.info("=== FL Training Completed Successfully ===")
-
-        # Return /status to idle shortly so UIs (and future clients) do not re-read "complete" forever.
-        def _reset_training_status_idle():
-            with training_lock:
-                if training_status.get('status') == 'complete':
-                    training_status['status'] = 'idle'
-                    training_status['current_hospital'] = None
-
-        threading.Timer(5.5, _reset_training_status_idle).start()
-
-    except subprocess.TimeoutExpired:
-        error_msg = "FL training exceeded 5 minute timeout"
-        logger.error(error_msg)
-        with training_lock:
-            training_status['status'] = 'error'
-            training_status['error_message'] = error_msg
+            [pool.submit(run_c, hid) for hid in fed_ids]
+            
+        server_proc.terminate()
+        with training_lock: training_status['status'] = 'complete'
     except Exception as e:
-        error_msg = f"FL cycle error: {str(e)}"
-        logger.error(error_msg, exc_info=True)
         with training_lock:
             training_status['status'] = 'error'
-            training_status['error_message'] = error_msg
+            training_status['error_message'] = str(e)
+    finally:
+        threading.Timer(5, lambda: training_status.update({"status": "idle"})).start()
+
 
 if __name__ == "__main__":
     import uvicorn
-    logger.info("Starting FastAPI server on 127.0.0.1:8000")
     uvicorn.run(app, host="127.0.0.1", port=8000)

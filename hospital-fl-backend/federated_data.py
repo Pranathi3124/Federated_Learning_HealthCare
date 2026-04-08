@@ -1,87 +1,132 @@
 """
-Disjoint UCI (or synthetic) splits — one CSV per federated hospital for Step 1 / methodology.
+Disjoint splits — one CSV per federated hospital per disease.
+Each disease uses its OWN feature columns.
+Heart data is sourced from existing data_HOSP-00X.csv files.
 """
 import os
 import numpy as np
 import pandas as pd
 
 from logger_config import setup_logging
-from data_loader import load_heart_disease_dataset, FEATURE_COLS
+from data_loader import (
+    DISEASE_FEATURES,
+    load_heart_disease_dataset,
+    load_kidney_dataset,
+    load_cancer_dataset,
+    load_anaemia_dataset,
+    generate_synthetic_data,
+)
 
 logger = setup_logging("FederatedData")
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def _hospital_csv_path(hospital_id: str) -> str:
-    return f"data_{str(hospital_id).replace(' ', '_')}.csv"
+def _hospital_csv_path(hospital_id: str, disease: str) -> str:
+    return f"data_{str(hospital_id).replace(' ', '_')}_{disease}.csv"
 
 
-def materialize_disjoint_hospital_csvs(hospital_ids: list[str], force: bool = False) -> None:
+def _load_disease_data(disease: str, hospital_id=None):
     """
-    Ensure each hospital_id has a local CSV. Rows are disjoint across hospitals
-    (same permutation, split into contiguous chunks) when files are created in one pass.
-
-    - If force=True: overwrite all listed files from a fresh partition (destructive).
-    - If force=False and ALL files exist: no-op.
-    - If force=False and SOME missing: fill only missing files using disjoint chunks
-      from the same seeded split; existing files are not modified.
+    Load the source dataset for the given disease.
     """
-    paths = [_hospital_csv_path(h) for h in hospital_ids]
-    if not force and all(os.path.exists(p) for p in paths):
-        logger.debug("All federated hospital CSVs already present; skipping partition.")
-        return
+    feat_info = DISEASE_FEATURES[disease]
+    feat_cols = feat_info['feature_cols']
 
-    result = load_heart_disease_dataset()
-    if result is None:
-        logger.warning("Using synthetic data for disjoint hospital partitions.")
-        rng = np.random.RandomState(42)
-        n_total = 200
-        
-        # Generate realistic medical data
-        X_raw = np.zeros((n_total, 13))
-        X_raw[:, 0] = np.random.randint(30, 80, n_total)           # age: 30-79
-        X_raw[:, 1] = np.random.randint(0, 2, n_total).astype(float)   # sex: 0 or 1
-        X_raw[:, 2] = np.random.randint(0, 4, n_total).astype(float)   # cp: 0-3 (chest pain type)
-        X_raw[:, 3] = np.random.randint(90, 200, n_total).astype(float)  # trestbps: 90-199 mmHg
-        X_raw[:, 4] = np.random.randint(120, 400, n_total).astype(float)  # chol: 120-399 mg/dL
-        X_raw[:, 5] = np.random.randint(0, 2, n_total).astype(float)   # fbs: 0 or 1
-        X_raw[:, 6] = np.random.randint(0, 3, n_total).astype(float)   # restecg: 0-2
-        X_raw[:, 7] = np.random.randint(60, 200, n_total).astype(float)  # thalach: 60-199 bpm
-        X_raw[:, 8] = np.random.randint(0, 2, n_total).astype(float)   # exang: 0 or 1
-        X_raw[:, 9] = np.round(np.random.uniform(0, 7, n_total), 1)   # oldpeak: 0-7 (rounded to 1 decimal)
-        X_raw[:, 10] = np.random.randint(0, 3, n_total).astype(float)  # slope: 0-2
-        X_raw[:, 11] = np.random.randint(0, 4, n_total).astype(float)  # ca: 0-3 (vessels)
-        X_raw[:, 12] = np.random.choice([3, 6, 7], n_total).astype(float)  # thal: 3, 6, or 7
-        
-        y = rng.randint(0, 2, n_total)
-    else:
-        X_raw, y = result
-        n_total = len(X_raw)
+    if disease == 'heart':
+        # Special case: heart data should come from data_HOSP-00X.csv if hospital_id is provided
+        if hospital_id:
+            src_path = os.path.join(PROJECT_ROOT, "hospital-fl-backend", f"data_{hospital_id.replace(' ', '_')}.csv")
+            if os.path.exists(src_path):
+                logger.info(f"Loading heart data for {hospital_id} from existing source: {src_path}")
+                df = pd.read_csv(src_path)
+                # Keep only valid heart feature columns + result
+                valid_cols = [c for c in feat_cols if c in df.columns]
+                X = df[valid_cols].values.astype(float)
+                if X.shape[1] < 13:
+                    X = np.hstack([X, np.zeros((X.shape[0], 13 - X.shape[1]))])
+                y = df['result'].values if 'result' in df.columns else np.zeros(len(df))
+                return X, y, feat_cols
 
-    rng = np.random.RandomState(42)
-    perm = rng.permutation(n_total)
-    K = len(hospital_ids)
-    stripes = [perm[i::K] for i in range(K)]
+        # Fallback if no specific source found
+        result = load_heart_disease_dataset()
+        if result is None:
+            logger.warning("Using synthetic data for heart.")
+            X_raw, y = generate_synthetic_data('heart', 200)
+        else:
+            X_raw, y = result
+        return X_raw, y, feat_cols
 
-    for stripe_idx, hospital_id in enumerate(hospital_ids):
-        path = _hospital_csv_path(hospital_id)
-        if os.path.exists(path) and not force:
-            logger.info(f"Keep existing {path}")
-            continue
-        idx = stripes[stripe_idx]
-        if len(idx) == 0:
-            logger.warning(f"No samples allocated for {hospital_id}; skipping write.")
-            continue
-        X_h = X_raw[idx]
-        y_h = y[idx]
-        df_h = pd.DataFrame(
-            {FEATURE_COLS[i]: X_h[:, i] for i in range(13)}
-        )
-        df_h["result"] = y_h
-        df_h.to_csv(path, index=False)
-        logger.info(f"Wrote disjoint split for {hospital_id}: {len(df_h)} samples -> {path}")
+    # For other diseases
+    custom_csv = os.path.join(PROJECT_ROOT, f"{disease}.csv")
+    if not os.path.exists(custom_csv):
+        logger.warning(f"No {custom_csv} found. Using synthetic data for {disease}.")
+        X_raw, y = generate_synthetic_data(disease, 200)
+        return X_raw, y, feat_cols
+
+    logger.info(f"Loading {disease} dataset from {custom_csv}")
+    try:
+        if disease == 'kidney':
+            X_raw, y = load_kidney_dataset(custom_csv)
+        elif disease == 'cancer':
+            X_raw, y = load_cancer_dataset(custom_csv)
+        elif disease == 'anaemia':
+            X_raw, y = load_anaemia_dataset(custom_csv)
+        else:
+            X_raw, y = generate_synthetic_data(disease, 200)
+        return X_raw, y, feat_cols
+    except Exception as e:
+        logger.error(f"Failed to load {custom_csv}: {e}")
+        X_raw, y = generate_synthetic_data(disease, 200)
+        return X_raw, y, feat_cols
 
 
-def partition_bootstrap_on_startup(hospital_ids: list[str]) -> None:
-    """Called from API lifespan: rebuild all splits if FL_FORCE_PARTITION=1, else fill gaps."""
+def materialize_disjoint_hospital_csvs(hospital_ids: list, force: bool = False) -> None:
+    diseases = ['heart', 'kidney', 'cancer', 'anaemia']
+
+    for disease in diseases:
+        feat_info = DISEASE_FEATURES[disease]
+        feat_cols = feat_info['feature_cols']
+
+        for hospital_id in hospital_ids:
+            path = _hospital_csv_path(hospital_id, disease)
+            
+            # If heart, we load specifically for this hospital
+            if disease == 'heart':
+                X_h, y_h, f_cols = _load_disease_data('heart', hospital_id)
+                n_feat = min(X_h.shape[1], len(f_cols))
+                row_dict = {f_cols[i]: X_h[:, i] for i in range(n_feat)}
+                df_h = pd.DataFrame(row_dict)
+                df_h["result"] = y_h
+                df_h.to_csv(path, index=False)
+                logger.info(f"Sync-ed heart data for {hospital_id} -> {path}")
+                continue
+
+            # For others, we split the global set once (outside this inner loop usually, 
+            # but let's keep it simple and just do it once per disease)
+            if hospital_id == hospital_ids[0] or force:
+                 # Load global data and split
+                 X_raw, y, f_cols = _load_disease_data(disease)
+                 n_total = len(X_raw)
+                 rng = np.random.RandomState(42)
+                 perm = rng.permutation(n_total)
+                 K = len(hospital_ids)
+                 stripes = [perm[i::K] for i in range(K)]
+                 
+                 for i, h_id in enumerate(hospital_ids):
+                     p = _hospital_csv_path(h_id, disease)
+                     idx = stripes[i]
+                     X_sub = X_raw[idx]
+                     y_sub = y[idx]
+                     
+                     n_f = min(X_sub.shape[1], len(f_cols))
+                     d = {f_cols[j]: X_sub[:, j] for j in range(n_f)}
+                     df_sub = pd.DataFrame(d)
+                     df_sub.drop(columns=[c for c in df_sub.columns if c.startswith('_f')], inplace=True, errors='ignore')
+                     df_sub["result"] = y_sub
+                     df_sub.to_csv(p, index=False)
+                     logger.info(f"Split {disease} for {h_id} -> {p}")
+
+
+def partition_bootstrap_on_startup(hospital_ids: list) -> None:
     force = os.environ.get("FL_FORCE_PARTITION") == "1"
     materialize_disjoint_hospital_csvs(hospital_ids, force=force)

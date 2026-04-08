@@ -11,7 +11,6 @@ from logger_config import setup_logging
 from data_loader import (
     DISEASE_FEATURES,
     load_heart_disease_dataset,
-    load_kidney_dataset,
     load_cancer_dataset,
     load_anaemia_dataset,
     generate_synthetic_data,
@@ -42,8 +41,8 @@ def _load_disease_data(disease: str, hospital_id=None):
                 # Keep only valid heart feature columns + result
                 valid_cols = [c for c in feat_cols if c in df.columns]
                 X = df[valid_cols].values.astype(float)
-                if X.shape[1] < 13:
-                    X = np.hstack([X, np.zeros((X.shape[0], 13 - X.shape[1]))])
+                if X.shape[1] < feat_info['n_features']:
+                    X = np.hstack([X, np.zeros((X.shape[0], feat_info['n_features'] - X.shape[1]))])
                 y = df['result'].values if 'result' in df.columns else np.zeros(len(df))
                 return X, y, feat_cols
 
@@ -65,9 +64,7 @@ def _load_disease_data(disease: str, hospital_id=None):
 
     logger.info(f"Loading {disease} dataset from {custom_csv}")
     try:
-        if disease == 'kidney':
-            X_raw, y = load_kidney_dataset(custom_csv)
-        elif disease == 'cancer':
+        if disease == 'cancer':
             X_raw, y = load_cancer_dataset(custom_csv)
         elif disease == 'anaemia':
             X_raw, y = load_anaemia_dataset(custom_csv)
@@ -81,7 +78,7 @@ def _load_disease_data(disease: str, hospital_id=None):
 
 
 def materialize_disjoint_hospital_csvs(hospital_ids: list, force: bool = False) -> None:
-    diseases = ['heart', 'kidney', 'cancer', 'anaemia']
+    diseases = ['heart', 'cancer', 'anaemia']
 
     for disease in diseases:
         feat_info = DISEASE_FEATURES[disease]

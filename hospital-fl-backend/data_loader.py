@@ -17,40 +17,32 @@ DISEASE_FEATURES = {
         'result_col': 'result',
         'n_features': 13,
     },
-    'kidney': {
-        # Chronic Kidney Disease UCI features: Bp Sg Al Su Rbc Bu Sc Sod Pot Hemo Wbcc Rbcc Htn
-        'feature_cols': [
-            'Bp', 'Sg', 'Al', 'Su', 'Rbc', 'Bu', 'Sc',
-            'Sod', 'Pot', 'Hemo', 'Wbcc', 'Rbcc', 'Htn'
-        ],
-        'norm': np.array([200.0, 1.03, 5.0, 5.0, 1.0, 400.0, 100.0, 150.0, 10.0, 20.0, 30000.0, 8.0, 1.0]),
-        'target_col': 'Class',
-        'result_col': 'result',
-        'n_features': 13,
-    },
     'cancer': {
-        # Lung cancer risk features (select 13 key features)
         'feature_cols': [
             'Age', 'Gender', 'Air Pollution', 'Alcohol use', 'Dust Allergy',
             'OccuPational Hazards', 'Genetic Risk', 'Chronic Lung Disease',
-            'Balanced Diet', 'Obesity', 'Smoking', 'Passive Smoker', 'Chest Pain'
+            'Balanced Diet', 'Obesity', 'Smoking', 'Passive Smoker', 'Chest Pain',
+            'Coughing of Blood', 'Fatigue', 'Weight Loss', 'Shortness of Breath',
+            'Wheezing', 'Swallowing Difficulty', 'Clubbing of Finger Nails',
+            'Frequent Cold', 'Dry Cough', 'Snoring'
         ],
-        'norm': np.array([90.0, 1.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0]),
+        'norm': np.array([
+            100.0, 1.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 
+            9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 
+            9.0, 9.0, 9.0
+        ]),
         'target_col': 'Level',
         'result_col': 'result',
-        'n_features': 13,
+        'n_features': 23,
     },
     'anaemia': {
-        # Anaemia detection features from blood smear image analysis
         'feature_cols': [
-            'Sex', '%Red Pixel', '%Green Pixel', '%Blue Pixel', 'Hb',
-            # pad to 13 with derived/dummy numeric cols
-            '_f6', '_f7', '_f8', '_f9', '_f10', '_f11', '_f12', '_f13'
+            'Sex', '%Red Pixel', '%Green Pixel', '%Blue Pixel', 'Hb'
         ],
-        'norm': np.array([1.0, 40.0, 55.0, 40.0, 20.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]),
+        'norm': np.array([1.0, 100.0, 100.0, 100.0, 25.0]),
         'target_col': 'Anaemic',
         'result_col': 'result',
-        'n_features': 13,
+        'n_features': 5,
     },
 }
 
@@ -96,40 +88,32 @@ def load_heart_disease_dataset():
     return X, y
 
 
-def load_kidney_dataset(csv_path: str):
-    """Load kidney disease CSV with correct features."""
-    df = pd.read_csv(csv_path).dropna()
-    feat_cols = DISEASE_FEATURES['kidney']['feature_cols']
-    available = [c for c in feat_cols if c in df.columns]
-    X = df[available].values.astype(float)
-    n_missing = 13 - X.shape[1]
-    if n_missing > 0:
-        X = np.hstack([X, np.zeros((X.shape[0], n_missing))])
-    target_col = DISEASE_FEATURES['kidney']['target_col']
-    y_raw = df[target_col].values if target_col in df.columns else df.iloc[:, -1].values
-    if pd.api.types.is_numeric_dtype(y_raw):
-        y = (y_raw > 0).astype(int)
-    else:
-        y = (pd.Series(y_raw).str.lower().isin(['ckd', 'yes', '1', 'positive', 'abnormal'])).astype(int).values
-    return X, y
 
 
 def load_cancer_dataset(csv_path: str):
     """Load lung cancer CSV with correct features."""
     df = pd.read_csv(csv_path).dropna()
-    feat_cols = DISEASE_FEATURES['cancer']['feature_cols']
+    feat_info = DISEASE_FEATURES['cancer']
+    feat_cols = feat_info['feature_cols']
+    n_features = feat_info['n_features']
+    
     # Gender / Sex column may have string values
     if 'Gender' in df.columns:
         df['Gender'] = (df['Gender'].str.lower() == 'male').astype(int)
+        
     available = [c for c in feat_cols if c in df.columns]
     X = df[available].values.astype(float)
-    n_missing = 13 - X.shape[1]
-    if n_missing > 0:
-        X = np.hstack([X, np.zeros((X.shape[0], n_missing))])
-    target_col = DISEASE_FEATURES['cancer']['target_col']
+    
+    # Pad or truncate to n_features if necessary (usually they should match)
+    if X.shape[1] < n_features:
+        X = np.hstack([X, np.zeros((X.shape[0], n_features - X.shape[1]))])
+    elif X.shape[1] > n_features:
+        X = X[:, :n_features]
+        
+    target_col = feat_info['target_col']
     y_raw = df[target_col].values if target_col in df.columns else df.iloc[:, -1].values
     if pd.api.types.is_numeric_dtype(y_raw):
-        y = (y_raw > 0).astype(int)
+        y = (pd.Series(y_raw).astype(float) > 1.5).astype(int).values # Level 1, 2, 3 -> Low, Medium, High. User might want binary? Let's assume High/Medium is 1.
     else:
         y = (pd.Series(y_raw).str.lower().isin(['high', 'medium', 'positive', 'yes', '1'])).astype(int).values
     return X, y
@@ -138,35 +122,39 @@ def load_cancer_dataset(csv_path: str):
 def load_anaemia_dataset(csv_path: str):
     """Load anaemia CSV with correct features."""
     df = pd.read_csv(csv_path).dropna()
+    feat_info = DISEASE_FEATURES['anaemia']
+    feat_cols = feat_info['feature_cols']
+    n_features = feat_info['n_features']
+
     # Sex column: Male=1, Female=0
     if 'Sex' in df.columns:
         df['Sex'] = (df['Sex'].str.lower() == 'male').astype(int)
-    real_cols = ['Sex', '%Red Pixel', '%Green Pixel', '%Blue Pixel', 'Hb']
-    available = [c for c in real_cols if c in df.columns]
-    X_real = df[available].values.astype(float)
-    # Pad to 13 features with zeros
-    n_missing = 13 - X_real.shape[1]
-    if n_missing > 0:
-        X_real = np.hstack([X_real, np.zeros((X_real.shape[0], n_missing))])
-    target_col = DISEASE_FEATURES['anaemia']['target_col']
+        
+    available = [c for c in feat_cols if c in df.columns]
+    X = df[available].values.astype(float)
+    
+    # Pad or truncate if necessary
+    if X.shape[1] < n_features:
+        X = np.hstack([X, np.zeros((X.shape[0], n_features - X.shape[1]))])
+    elif X.shape[1] > n_features:
+        X = X[:, :n_features]
+        
+    target_col = feat_info['target_col']
     y_raw = df[target_col].values if target_col in df.columns else df.iloc[:, -1].values
     if pd.api.types.is_numeric_dtype(y_raw):
         y = (y_raw > 0).astype(int)
     else:
         y = (pd.Series(y_raw).str.lower().isin(['yes', '1', 'positive', 'anaemic', 'anemic'])).astype(int).values
-    return X_real, y
+    return X, y
 
 
 def generate_synthetic_data(disease_type, num_samples=100):
     """Generate synthetic data shaped for each disease type."""
-    if disease_type == 'cancer':
-        X_raw = np.random.rand(num_samples, 13) * [90, 1, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9]
-    elif disease_type == 'anaemia':
-        X_raw = np.random.rand(num_samples, 13) * [1, 40, 55, 40, 20, 1, 1, 1, 1, 1, 1, 1, 1]
-    elif disease_type == 'kidney':
-        X_raw = np.random.rand(num_samples, 13) * [200, 1.03, 5, 5, 1, 400, 100, 150, 10, 20, 30000, 8, 1]
-    else:  # heart or default
-        X_raw = np.random.rand(num_samples, 13) * [80, 1, 3, 180, 300, 1, 2, 180, 1, 5, 2, 3, 7]
+    feat_info = DISEASE_FEATURES.get(disease_type, DISEASE_FEATURES['heart'])
+    n_features = feat_info['n_features']
+    norm = feat_info['norm']
+    
+    X_raw = np.random.rand(num_samples, n_features) * norm
     y = np.random.randint(0, 2, num_samples)
     return X_raw, y
 
@@ -198,10 +186,12 @@ def get_hospital_dataset(hospital_id, test_size=0.2, disease_type='heart'):
             X_raw, y = generate_synthetic_data(disease_type, 100)
         else:
             X_raw = df[available_feats].values.astype(float)
-            # Pad if fewer than 13 features available
-            if X_raw.shape[1] < 13:
-                pad = np.zeros((X_raw.shape[0], 13 - X_raw.shape[1]))
+            # Pad or truncate if necessary
+            if X_raw.shape[1] < disease_info['n_features']:
+                pad = np.zeros((X_raw.shape[0], disease_info['n_features'] - X_raw.shape[1]))
                 X_raw = np.hstack([X_raw, pad])
+            elif X_raw.shape[1] > disease_info['n_features']:
+                X_raw = X_raw[:, :disease_info['n_features']]
             y = df['result'].values.astype(int)
             print(f"Hospital {hospital_id} ({disease_type}): loaded {len(df)} samples from {hospital_csv}")
     else:

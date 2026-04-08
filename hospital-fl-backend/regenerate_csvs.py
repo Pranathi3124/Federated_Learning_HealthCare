@@ -12,7 +12,7 @@ materialize_disjoint_hospital_csvs(hospital_ids, force=True)
 print("\nDone regenerating all hospital CSVs\n")
 
 import pandas as pd
-for disease in ['heart', 'kidney', 'cancer', 'anaemia']:
+for disease in ['heart', 'cancer', 'anaemia']:
     for h in hospital_ids:
         path = f'data_{h}_{disease}.csv'
         if os.path.exists(path):

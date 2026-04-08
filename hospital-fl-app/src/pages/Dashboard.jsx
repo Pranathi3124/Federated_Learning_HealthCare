@@ -25,27 +25,6 @@ const DISEASE_SCHEMAS = {
     tableHeaders: ['Age','Gender','Chest Pain','Resting BP','Cholesterol','FBS','ECG','Max HR','Ex Angina','ST Dep','Slope','Vessels','Thal'],
     tableKeys:    ['age','sex','cp','trestbps','chol','fbs','restecg','thalach','exang','oldpeak','slope','ca','thal'],
   },
-  kidney: {
-    label: 'Kidney Disease Profile',
-    color: '#0ea5e9',
-    fields: [
-      { key: 'Bp',   label: 'Blood Pressure (mmHg)',    type: 'number', placeholder: 'e.g. 80' },
-      { key: 'Sg',   label: 'Specific Gravity',          type: 'number', step: '0.001', placeholder: 'e.g. 1.020' },
-      { key: 'Al',   label: 'Albumin (0-5)',             type: 'select', options: [{ v:'0',l:'0' },{ v:'1',l:'1' },{ v:'2',l:'2' },{ v:'3',l:'3' },{ v:'4',l:'4' },{ v:'5',l:'5' }] },
-      { key: 'Su',   label: 'Sugar (0-5)',               type: 'select', options: [{ v:'0',l:'0' },{ v:'1',l:'1' },{ v:'2',l:'2' },{ v:'3',l:'3' },{ v:'4',l:'4' },{ v:'5',l:'5' }] },
-      { key: 'Rbc',  label: 'Red Blood Cells',           type: 'select', options: [{ v:'0',l:'Abnormal' },{ v:'1',l:'Normal' }] },
-      { key: 'Bu',   label: 'Blood Urea (mg/dl)',        type: 'number', placeholder: 'e.g. 36' },
-      { key: 'Sc',   label: 'Serum Creatinine (mg/dl)', type: 'number', step: '0.1', placeholder: 'e.g. 1.2' },
-      { key: 'Sod',  label: 'Sodium (mEq/L)',           type: 'number', placeholder: 'e.g. 137' },
-      { key: 'Pot',  label: 'Potassium (mEq/L)',        type: 'number', step: '0.1', placeholder: 'e.g. 4.6' },
-      { key: 'Hemo', label: 'Haemoglobin (g/dl)',       type: 'number', step: '0.1', placeholder: 'e.g. 15.4' },
-      { key: 'Wbcc', label: 'WBC Count (cells/cumm)',   type: 'number', placeholder: 'e.g. 7800' },
-      { key: 'Rbcc', label: 'RBC Count (millions)',     type: 'number', step: '0.1', placeholder: 'e.g. 5.2' },
-      { key: 'Htn',  label: 'Hypertension',             type: 'select', options: [{ v:'0',l:'No' },{ v:'1',l:'Yes' }] },
-    ],
-    tableHeaders: ['BP','Spec. Gravity','Albumin','Sugar','RBC','Blood Urea','Creatinine','Sodium','Potassium','Haemoglobin','WBC','RBC Count','Hypertension'],
-    tableKeys:    ['Bp','Sg','Al','Su','Rbc','Bu','Sc','Sod','Pot','Hemo','Wbcc','Rbcc','Htn'],
-  },
   cancer: {
     label: 'Cancer Risk Profile',
     color: '#f59e0b',
@@ -59,13 +38,23 @@ const DISEASE_SCHEMAS = {
       { key: 'Genetic Risk',         label: 'Genetic Risk (1-9)',      type: 'number', min:1, max:9, placeholder: '1-9' },
       { key: 'Chronic Lung Disease', label: 'Chronic Lung Disease',   type: 'select', options: [{ v:'0',l:'No' },{ v:'1',l:'Yes' }] },
       { key: 'Balanced Diet',        label: 'Balanced Diet (1-9)',     type: 'number', min:1, max:9, placeholder: '1-9' },
-      { key: 'Obesity',              label: 'Obesity (1-9)',           type: 'number', min:1, max:9, placeholder: '1-9' },
-      { key: 'Smoking',              label: 'Smoking (1-9)',           type: 'number', min:1, max:9, placeholder: '1-9' },
-      { key: 'Passive Smoker',       label: 'Passive Smoker (1-9)',    type: 'number', min:1, max:9, placeholder: '1-9' },
-      { key: 'Chest Pain',           label: 'Chest Pain (1-9)',        type: 'number', min:1, max:9, placeholder: '1-9' },
+      { key: 'Obesity',              label: 'Obesity',                type: 'select', options: [{ v:'0',l:'No' },{ v:'1',l:'Yes' }] },
+      { key: 'Smoking',              label: 'Smoking',                type: 'select', options: [{ v:'0',l:'No' },{ v:'1',l:'Yes' }] },
+      { key: 'Passive Smoker',       label: 'Passive Smoker',         type: 'select', options: [{ v:'0',l:'No' },{ v:'1',l:'Yes' }] },
+      { key: 'Chest Pain',           label: 'Chest Pain',             type: 'select', options: [{ v:'0',l:'No' },{ v:'1',l:'Yes' }] },
+      { key: 'Coughing of Blood',   label: 'Coughing of Blood',      type: 'select', options: [{ v:'0',l:'No' },{ v:'1',l:'Yes' }] },
+      { key: 'Fatigue',             label: 'Fatigue',                type: 'select', options: [{ v:'0',l:'No' },{ v:'1',l:'Yes' }] },
+      { key: 'Weight Loss',         label: 'Weight Loss',            type: 'select', options: [{ v:'0',l:'No' },{ v:'1',l:'Yes' }] },
+      { key: 'Shortness of Breath', label: 'Shortness of Breath',      type: 'select', options: [{ v:'0',l:'No' },{ v:'1',l:'Yes' }] },
+      { key: 'Wheezing',            label: 'Wheezing',               type: 'select', options: [{ v:'0',l:'No' },{ v:'1',l:'Yes' }] },
+      { key: 'Swallowing Difficulty', label: 'Swallowing Difficulty',  type: 'select', options: [{ v:'0',l:'No' },{ v:'1',l:'Yes' }] },
+      { key: 'Clubbing of Finger Nails', label: 'Clubbing of Nails',   type: 'select', options: [{ v:'0',l:'No' },{ v:'1',l:'Yes' }] },
+      { key: 'Frequent Cold',       label: 'Frequent Cold',          type: 'select', options: [{ v:'0',l:'No' },{ v:'1',l:'Yes' }] },
+      { key: 'Dry Cough',           label: 'Dry Cough',              type: 'select', options: [{ v:'0',l:'No' },{ v:'1',l:'Yes' }] },
+      { key: 'Snoring',             label: 'Snoring',                type: 'select', options: [{ v:'0',l:'No' },{ v:'1',l:'Yes' }] },
     ],
-    tableHeaders: ['Age','Gender','Air Pollution','Alcohol Use','Dust Allergy','Occ. Hazards','Genetic Risk','Lung Disease','Balanced Diet','Obesity','Smoking','Passive Smoker','Chest Pain'],
-    tableKeys:    ['Age','Gender','Air Pollution','Alcohol use','Dust Allergy','OccuPational Hazards','Genetic Risk','Chronic Lung Disease','Balanced Diet','Obesity','Smoking','Passive Smoker','Chest Pain'],
+    tableHeaders: ['Age','Gender','Air Pollution','Alcohol Use','Dust Allergy','Occ. Hazards','Genetic Risk','Lung Disease','Balanced Diet','Obesity','Smoking','Passive Smoker','Chest Pain','Cough Blood','Fatigue','Wt Loss','Breath','Wheeze','Swallow','Nails','Cold','Cough','Snore'],
+    tableKeys:    ['Age','Gender','Air Pollution','Alcohol use','Dust Allergy','OccuPational Hazards','Genetic Risk','Chronic Lung Disease','Balanced Diet','Obesity','Smoking','Passive Smoker','Chest Pain','Coughing of Blood','Fatigue','Weight Loss','Shortness of Breath','Wheezing','Swallowing Difficulty','Clubbing of Finger Nails','Frequent Cold','Dry Cough','Snoring'],
   },
   anaemia: {
     label: 'Anaemia Risk Context',
@@ -92,7 +81,6 @@ function buildEmptyForm(disease) {
 // ── Specialist Mapping ───────────────────────────────────────────────────
 const SPECIALIZATION_TO_DISEASE = {
   'Cardiology': 'heart',
-  'Nephrology': 'kidney',
   'Oncology': 'cancer',
   'Haematology': 'anaemia'
 };
@@ -140,14 +128,16 @@ export default function Dashboard({ hospital, onLogout }) {
     if (!hospital?.id) return;
     if (!silent) { setDbLoading(true); setDbError(null); }
     try {
-      const res = await fetch(`http://127.0.0.1:8000/records?hospital_id=${encodeURIComponent(hospital.id)}`);
+      let url = `http://127.0.0.1:8000/records?hospital_id=${encodeURIComponent(hospital.id)}`;
+      if (hospital?.role === 'doctor') {
+        url += `&doctor_id=${encodeURIComponent(hospital.userId)}`;
+      }
+      const res = await fetch(url);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       let filteredData = Array.isArray(data) ? data : [];
       
       if (hospital?.role === 'doctor') {
-        // Doctors see ALL records assigned to their ID (not just today)
-        // This makes the specialist view a true clinical history for that doctor
         filteredData = filteredData.filter(p => p.assigned_doctor === hospital.userId);
       } else if (adminDateFilter) {
         filteredData = filteredData.filter(p => p.timestamp === adminDateFilter);
@@ -388,21 +378,15 @@ export default function Dashboard({ hospital, onLogout }) {
                     <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '6px', color: 'white', fontWeight: '600' }}>
                       Select Disease / Specialist Context
                     </label>
-                    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                    <select className="input-field" value={selectedDisease}
+                      onChange={e => handleDiseaseChange(e.target.value)}
+                      style={{ padding: '10px 16px', fontWeight: '600' }}>
                       {DISEASE_LIST.map(d => (
-                        <button key={d} type="button"
-                          onClick={() => handleDiseaseChange(d)}
-                          style={{
-                            padding: '8px 16px', borderRadius: '8px', border: `2px solid ${selectedDisease === d ? DISEASE_SCHEMAS[d].color : 'var(--surface-border)'}`,
-                            background: selectedDisease === d ? `${DISEASE_SCHEMAS[d].color}22` : 'transparent',
-                            color: selectedDisease === d ? DISEASE_SCHEMAS[d].color : 'var(--text-muted)',
-                            cursor: 'pointer', fontWeight: selectedDisease === d ? '600' : '400', fontSize: '0.875rem',
-                            transition: 'all 0.2s'
-                          }}>
+                        <option key={d} value={d}>
                           {DISEASE_SCHEMAS[d].label}
-                        </button>
+                        </option>
                       ))}
-                    </div>
+                    </select>
                   </div>
 
                   {/* Dynamic disease-specific fields */}

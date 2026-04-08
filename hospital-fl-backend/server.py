@@ -7,6 +7,7 @@ import torch
 import os
 import argparse
 from model import HealthNet
+from data_loader import DISEASE_FEATURES
 from logger_config import setup_logging
 from fl_config import federated_hospital_count
 from fl_tls import load_server_certificate_tuple
@@ -29,7 +30,8 @@ class SaveModelStrategy(fl.server.strategy.FedAvg):
         )
         
         if aggregated_parameters is not None:
-            net = HealthNet()
+            input_dim = DISEASE_FEATURES.get(self.disease, DISEASE_FEATURES['heart'])['n_features']
+            net = HealthNet(input_dim=input_dim)
             try:
                 param_arrays = fl.common.parameters_to_ndarrays(aggregated_parameters)
                 params_dict = zip(net.state_dict().keys(), param_arrays)
@@ -61,7 +63,8 @@ def start_server(disease, num_rounds=3, min_clients=None):
     model_name = f'global_model_{disease}.pth'
     if os.path.exists(model_name):
         logger.info(f"Loading existing global model weights from {model_name}")
-        net = HealthNet()
+        input_dim = DISEASE_FEATURES.get(disease, DISEASE_FEATURES['heart'])['n_features']
+        net = HealthNet(input_dim=input_dim)
         net.load_state_dict(torch.load(model_name, map_location='cpu'))
         initial_parameters = fl.common.ndarrays_to_parameters([val.cpu().numpy() for _, val in net.state_dict().items()])
 

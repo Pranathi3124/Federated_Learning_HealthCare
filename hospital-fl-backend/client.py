@@ -11,7 +11,7 @@ import numpy as np
 import argparse
 from torch.utils.data import DataLoader
 from model import HealthNet, train, test
-from data_loader import get_hospital_dataset
+from data_loader import get_hospital_dataset, DISEASE_FEATURES
 from logger_config import setup_logging
 from fl_tls import client_tls_kwargs
 
@@ -116,7 +116,8 @@ def start_client(hospital_id="Hospital_1", disease="heart"):
         trainloader, testloader = get_hospital_dataset(hospital_id, disease_type=disease)
         logger.info(f"[OK] Dataset loaded")
         
-        net = HealthNet()
+        input_dim = DISEASE_FEATURES.get(disease, DISEASE_FEATURES['heart'])['n_features']
+        net = HealthNet(input_dim=input_dim)
         logger.info(f"[OK] Model initialized")
         
         client = HospitalClient(net, trainloader, testloader, hospital_id, disease)

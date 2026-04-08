@@ -1,6 +1,6 @@
 import pandas as pd
 
-for name in ['anaemia', 'cancer', 'kidney']:
+for name in ['anaemia', 'cancer']:
     df = pd.read_csv(f'c:/Users/aishw/FL-HealthCare/{name}.csv')
     print(f'=== {name} === SHAPE: {df.shape}')
     print('COLUMNS:', list(df.columns))

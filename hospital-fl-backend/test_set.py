@@ -8,97 +8,75 @@ import torch
 from torch.utils.data import TensorDataset, DataLoader
 import os
 
-HOLDOUT_TEST_FILE = 'holdout_test_set.csv'
-HOLDOUT_SIZE = 0.1  # 10% of total UCI dataset
+from data_loader import DISEASE_FEATURES, load_heart_disease_dataset, load_cancer_dataset, load_anaemia_dataset
 
-def create_holdout_test_set():
+def get_holdout_file(disease):
+    return f'holdout_test_set_{disease}.csv'
+
+HOLDOUT_SIZE = 0.1
+
+def create_holdout_test_set(disease='heart'):
     """
-    Creates a central test set from UCI dataset for model evaluation.
-    Called once during initialization.
+    Creates a central test set for a specific disease.
     """
-    if os.path.exists(HOLDOUT_TEST_FILE):
-        print(f"Holdout test set already exists: {HOLDOUT_TEST_FILE}")
+    fname = get_holdout_file(disease)
+    if os.path.exists(fname):
+        print(f"Holdout test set already exists: {fname}")
         return
     
-    print("Creating central holdout test set...")
+    print(f"Creating holdout test set for {disease}...")
     
-    # Download UCI Heart Disease dataset
+    feat_info = DISEASE_FEATURES[disease]
+    feat_cols = feat_info['feature_cols']
+    
     try:
-        url = "https://archive.ics.uci.edu/ml/machine-learning-databases/heart/processed.cleveland.data"
-        column_names = [
-            'age', 'sex', 'cp', 'trestbps', 'chol', 'fbs', 'restecg',
-            'thalach', 'exang', 'oldpeak', 'slope', 'ca', 'thal', 'target'
-        ]
-        df = pd.read_csv(url, names=column_names, na_values='?')
-        df = df.dropna()
-        
-        # Select ALL features for holdout set
-        X = df[['age', 'sex', 'cp', 'trestbps', 'chol', 'fbs', 'restecg',
-                'thalach', 'exang', 'oldpeak', 'slope', 'ca', 'thal']].values.astype(float)
-        y = (df['target'] > 0).astype(int).values
-        
+        if disease == 'heart':
+            result = load_heart_disease_dataset()
+            X, y = result if result else (None, None)
+        elif disease == 'cancer':
+            X, y = load_cancer_dataset('cancer.csv')
+        elif disease == 'anaemia':
+            X, y = load_anaemia_dataset('anaemia.csv')
+        else:
+            X, y = None, None
+
+        if X is None:
+            raise ValueError(f"No data for {disease}")
+            
         # Create holdout set
-        n_holdout = int(HOLDOUT_SIZE * len(X))
+        n_holdout = max(5, int(HOLDOUT_SIZE * len(X)))
         indices = np.random.RandomState(42).permutation(len(X))
         X_holdout = X[indices[:n_holdout]]
         y_holdout = y[indices[:n_holdout]]
         
-        # Save holdout set with all features
-        df_holdout = pd.DataFrame({
-            'age': X_holdout[:, 0],
-            'sex': X_holdout[:, 1],
-            'cp': X_holdout[:, 2],
-            'trestbps': X_holdout[:, 3],
-            'chol': X_holdout[:, 4],
-            'fbs': X_holdout[:, 5],
-            'restecg': X_holdout[:, 6],
-            'thalach': X_holdout[:, 7],
-            'exang': X_holdout[:, 8],
-            'oldpeak': X_holdout[:, 9],
-            'slope': X_holdout[:, 10],
-            'ca': X_holdout[:, 11],
-            'thal': X_holdout[:, 12],
-            'result': y_holdout
-        })
-        df_holdout.to_csv(HOLDOUT_TEST_FILE, index=False)
-        print(f"Holdout test set created: {len(df_holdout)} samples")
+        df_holdout = pd.DataFrame(X_holdout, columns=feat_cols)
+        df_holdout['result'] = y_holdout
+        df_holdout.to_csv(fname, index=False)
+        print(f"Holdout set created: {len(df_holdout)} samples for {disease}")
         
     except Exception as e:
-        print(f"Failed to create holdout set: {e}")
-        # Create synthetic fallback with all features
-        np.random.seed(42)
-        X_holdout = np.random.rand(30, 13) * [80, 1, 3, 180, 300, 1, 2, 180, 1, 5, 2, 3, 7]
-        y_holdout = np.random.randint(0, 2, 30)
-        df_holdout = pd.DataFrame({
-            'age': X_holdout[:, 0],
-            'sex': X_holdout[:, 1],
-            'cp': X_holdout[:, 2],
-            'trestbps': X_holdout[:, 3],
-            'chol': X_holdout[:, 4],
-            'fbs': X_holdout[:, 5],
-            'restecg': X_holdout[:, 6],
-            'thalach': X_holdout[:, 7],
-            'exang': X_holdout[:, 8],
-            'oldpeak': X_holdout[:, 9],
-            'slope': X_holdout[:, 10],
-            'ca': X_holdout[:, 11],
-            'thal': X_holdout[:, 12],
-            'result': y_holdout
-        })
-        df_holdout.to_csv(HOLDOUT_TEST_FILE, index=False)
-        print(f"Synthetic holdout set created: {len(df_holdout)} samples")
+        print(f"Failed to create holdout set for {disease}: {e}. Generating synthetic fallback.")
+        from data_loader import generate_synthetic_data
+        X_holdout, y_holdout = generate_synthetic_data(disease, 30)
+        df_holdout = pd.DataFrame(X_holdout, columns=feat_cols)
+        df_holdout['result'] = y_holdout
+        df_holdout.to_csv(fname, index=False)
 
-def get_holdout_test_loader(batch_size=16):
+def get_holdout_test_loader(disease='heart', batch_size=16):
     """
-    Loads the central holdout test set.
+    Loads the central holdout test set for a specific disease.
     Returns PyTorch DataLoader for evaluation.
     """
-    if not os.path.exists(HOLDOUT_TEST_FILE):
-        create_holdout_test_set()
+    fname = get_holdout_file(disease)
+    if not os.path.exists(fname):
+        create_holdout_test_set(disease)
     
-    df = pd.read_csv(HOLDOUT_TEST_FILE)
-    X = df[['age', 'sex', 'cp', 'trestbps', 'chol', 'fbs', 'restecg',
-            'thalach', 'exang', 'oldpeak', 'slope', 'ca', 'thal']].values / [100.0, 1.0, 3.0, 200.0, 400.0, 1.0, 2.0, 200.0, 1.0, 10.0, 2.0, 3.0, 7.0]
+    df = pd.read_csv(fname)
+    feat_info = DISEASE_FEATURES[disease]
+    feat_cols = feat_info['feature_cols']
+    norm = feat_info['norm']
+    
+    X = df[feat_cols].values / norm
     y = df['result'].values
     
     tensor_x = torch.Tensor(X)

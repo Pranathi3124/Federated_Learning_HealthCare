@@ -13,14 +13,14 @@ class ModelEvaluator:
     """Evaluates federated model on central holdout test set"""
     
     @staticmethod
-    def evaluate(model, device='cpu'):
+    def evaluate(model, disease='heart', device='cpu'):
         """
         Evaluates model on holdout test set.
         
         Returns:
             dict with accuracy, precision, recall, f1_score, confusion_matrix
         """
-        testloader = get_holdout_test_loader()
+        testloader = get_holdout_test_loader(disease=disease)
         model.to(device)
         model.eval()
         

@@ -33,7 +33,8 @@ BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("=== Hospital FL API Starting ===")
-    create_holdout_test_set()
+    for d in ['heart', 'cancer', 'anaemia']:
+        create_holdout_test_set(d)
     partition_bootstrap_on_startup(fl_config.FEDERATED_HOSPITAL_IDS)
     logger.info("System initialized successfully")
     yield
@@ -92,8 +93,7 @@ def get_specialist(hospital_id: str, disease: str) -> str:
     prefix_map = {
         "heart": "HRT",
         "cancer": "ONC",
-        "anaemia": "HEM",
-        "kidney": "NEP"
+        "anaemia": "HEM"
     }
     prefix = prefix_map.get(disease.lower(), "GEN")
     return f"DOC-{prefix}-{h_num}"
@@ -102,23 +102,22 @@ def get_specialist(hospital_id: str, disease: str) -> str:
 def _fields_to_input_vector(disease: str, fields: dict) -> list:
     feat_info = DISEASE_FEATURES.get(disease, DISEASE_FEATURES['heart'])
     feat_cols = feat_info['feature_cols']
+    n_features = feat_info['n_features']
     vec = []
     for col in feat_cols:
-        if col.startswith('_f'):
-            vec.append(0.0)
-            continue
         val = fields.get(col, fields.get(col.replace(' ', '_'), 0.0))
         try:
             vec.append(float(val))
         except:
             vec.append(0.0)
-    while len(vec) < 13:
-        vec.append(0.0)
-    return vec[:13]
+    # Ensure exact length
+    if len(vec) < n_features:
+        vec.extend([0.0] * (n_features - len(vec)))
+    return vec[:n_features]
 
 
 @app.get("/records")
-def get_hospital_records(hospital_id: str):
+def get_hospital_records(hospital_id: str, doctor_id: str = None):
     safe_id = hospital_id.replace(" ", "_")
     all_records = []
 
@@ -139,7 +138,7 @@ def get_hospital_records(hospital_id: str):
         else:
             disease_part = "heart" # Default for data_HOSP-001.csv
             
-        if disease_part not in ('heart', 'kidney', 'cancer', 'anaemia'):
+        if disease_part not in ('heart', 'cancer', 'anaemia'):
             disease_part = "heart"
 
         try:
@@ -159,7 +158,15 @@ def get_hospital_records(hospital_id: str):
                 
                 if not row.get('assigned_doctor'):
                     row['assigned_doctor'] = get_specialist(hospital_id, disease_part)
-                all_records.append(row)
+                
+                # Filtering Logic:
+                if doctor_id:
+                    # Doctor Role: Show ONLY their assigned, newly predicted records
+                    if row.get('assigned_doctor') == doctor_id and row.get('timestamp'):
+                        all_records.append(row)
+                else:
+                    # Admin Role: Show everything
+                    all_records.append(row)
         except Exception as e:
             logger.error(f"Error reading {csv_path}: {e}")
 
@@ -175,15 +182,15 @@ async def predict_and_save(patient: PatientData, background_tasks: BackgroundTas
     try:
         disease = patient.disease.lower()
         model_path = f'global_model_{disease}.pth'
-        
-        net = HealthNet()
+        input_dim = DISEASE_FEATURES.get(disease, DISEASE_FEATURES['heart'])['n_features']
+        net = HealthNet(input_dim=input_dim)
         if os.path.exists(model_path):
             net.load_state_dict(torch.load(model_path, map_location='cpu'))
         net.eval()
 
         raw_vec = _fields_to_input_vector(disease, patient.fields)
         norm = get_norm(disease)
-        norm_vec = [raw_vec[i] / norm[i] if norm[i] != 0 else raw_vec[i] for i in range(13)]
+        norm_vec = [raw_vec[i] / norm[i] if norm[i] != 0 else raw_vec[i] for i in range(len(raw_vec))]
         
         with torch.no_grad():
             output = net(torch.Tensor([norm_vec]))
@@ -232,10 +239,11 @@ def get_metrics(disease: str = "heart"):
     model_path = f'global_model_{disease}.pth'
     if not os.path.exists(model_path):
         return {"accuracy": 0, "precision": 0, "recall": 0, "f1_score": 0, "loss": 0, "n_samples": 0}
-    net = HealthNet()
+    input_dim = DISEASE_FEATURES.get(disease, DISEASE_FEATURES['heart'])['n_features']
+    net = HealthNet(input_dim=input_dim)
     net.load_state_dict(torch.load(model_path, map_location='cpu'))
     net.eval()
-    return ModelEvaluator.evaluate(net)
+    return ModelEvaluator.evaluate(net, disease=disease)
 
 
 @app.get("/disease_features")

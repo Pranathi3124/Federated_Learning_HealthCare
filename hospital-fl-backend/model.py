@@ -4,7 +4,7 @@ import torch.nn.functional as F
 from torch.utils.data import DataLoader
 
 class HealthNet(nn.Module):
-    def __init__(self, input_dim=13):
+    def __init__(self, input_dim):
         super(HealthNet, self).__init__()
         self.fc1 = nn.Linear(input_dim, 32)
         self.fc2 = nn.Linear(32, 16)

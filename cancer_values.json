@@ -1,0 +1,127 @@
+{
+  "Patient Id": [
+    "P100000",
+    "P101499",
+    1500
+  ],
+  "Age": [
+    18,
+    89,
+    72
+  ],
+  "Gender": [
+    "Female",
+    "Male",
+    2
+  ],
+  "Air Pollution": [
+    1,
+    9,
+    9
+  ],
+  "Alcohol use": [
+    1,
+    9,
+    9
+  ],
+  "Dust Allergy": [
+    1,
+    9,
+    9
+  ],
+  "OccuPational Hazards": [
+    1,
+    9,
+    9
+  ],
+  "Genetic Risk": [
+    1,
+    9,
+    9
+  ],
+  "Chronic Lung Disease": [
+    0,
+    1,
+    2
+  ],
+  "Balanced Diet": [
+    1,
+    9,
+    9
+  ],
+  "Obesity": [
+    0,
+    1,
+    2
+  ],
+  "Smoking": [
+    0,
+    1,
+    2
+  ],
+  "Passive Smoker": [
+    0,
+    1,
+    2
+  ],
+  "Chest Pain": [
+    0,
+    1,
+    2
+  ],
+  "Coughing of Blood": [
+    0,
+    1,
+    2
+  ],
+  "Fatigue": [
+    0,
+    1,
+    2
+  ],
+  "Weight Loss": [
+    0,
+    1,
+    2
+  ],
+  "Shortness of Breath": [
+    0,
+    1,
+    2
+  ],
+  "Wheezing": [
+    0,
+    1,
+    2
+  ],
+  "Swallowing Difficulty": [
+    0,
+    1,
+    2
+  ],
+  "Clubbing of Finger Nails": [
+    0,
+    1,
+    2
+  ],
+  "Frequent Cold": [
+    0,
+    1,
+    2
+  ],
+  "Dry Cough": [
+    0,
+    1,
+    2
+  ],
+  "Snoring": [
+    0,
+    1,
+    2
+  ],
+  "Level": [
+    "High",
+    "Medium",
+    3
+  ]
+}

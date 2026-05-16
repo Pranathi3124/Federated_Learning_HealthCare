@@ -185,7 +185,16 @@ async def predict_and_save(patient: PatientData, background_tasks: BackgroundTas
         input_dim = DISEASE_FEATURES.get(disease, DISEASE_FEATURES['heart'])['n_features']
         net = HealthNet(input_dim=input_dim)
         if os.path.exists(model_path):
-            net.load_state_dict(torch.load(model_path, map_location='cpu'))
+            try:
+                checkpoint = torch.load(model_path, map_location='cpu')
+                # Verify dimensions match
+                if checkpoint['fc1.weight'].shape[1] == input_dim:
+                    net.load_state_dict(checkpoint)
+                    logger.info(f"Loaded existing model for {disease} prediction")
+                else:
+                    logger.warning(f"Model {model_path} dimensions mismatch for {disease}. Using fresh model.")
+            except Exception as e:
+                logger.error(f"Error loading model {model_path}: {e}")
         net.eval()
 
         raw_vec = _fields_to_input_vector(disease, patient.fields)
@@ -240,8 +249,16 @@ def get_metrics(disease: str = "heart"):
     if not os.path.exists(model_path):
         return {"accuracy": 0, "precision": 0, "recall": 0, "f1_score": 0, "loss": 0, "n_samples": 0}
     input_dim = DISEASE_FEATURES.get(disease, DISEASE_FEATURES['heart'])['n_features']
-    net = HealthNet(input_dim=input_dim)
-    net.load_state_dict(torch.load(model_path, map_location='cpu'))
+    try:
+        checkpoint = torch.load(model_path, map_location='cpu')
+        if checkpoint['fc1.weight'].shape[1] != input_dim:
+            logger.warning(f"Metrics: {model_path} has wrong input_dim for {disease}, skipping")
+            return {"accuracy": 0, "precision": 0, "recall": 0, "f1_score": 0, "loss": 0, "n_samples": 0}
+        net = HealthNet(input_dim=input_dim)
+        net.load_state_dict(checkpoint)
+    except Exception as e:
+        logger.error(f"Could not load model for metrics: {e}")
+        return {"accuracy": 0, "precision": 0, "recall": 0, "f1_score": 0, "loss": 0, "n_samples": 0}
     net.eval()
     return ModelEvaluator.evaluate(net, disease=disease)
 
@@ -254,6 +271,37 @@ def get_disease_features():
     return res
 
 
+def _kill_flower_server_on_port(port: int = 8080):
+    """Kill any existing process listening on the Flower gRPC port to avoid conflicts."""
+    import time as _time
+    try:
+        # Find PIDs listening on the port
+        result = subprocess.run(
+            ["netstat", "-ano"],
+            capture_output=True, text=True, timeout=5
+        )
+        pids_to_kill = set()
+        for line in result.stdout.splitlines():
+            if f":{port}" in line and "LISTENING" in line:
+                parts = line.split()
+                if parts:
+                    try:
+                        pids_to_kill.add(int(parts[-1]))
+                    except ValueError:
+                        pass
+        for pid in pids_to_kill:
+            try:
+                subprocess.run(["taskkill", "/F", "/PID", str(pid)],
+                               capture_output=True, timeout=5)
+                logger.info(f"Killed existing process on port {port} (PID {pid})")
+            except Exception:
+                pass
+        if pids_to_kill:
+            _time.sleep(1)  # Give OS time to release the port
+    except Exception as e:
+        logger.warning(f"Could not check/kill port {port}: {e}")
+
+
 def trigger_fl_cycle(hospital_id: str, disease: str):
     global training_status
     with training_lock:
@@ -262,9 +310,18 @@ def trigger_fl_cycle(hospital_id: str, disease: str):
         training_status['current_hospital'] = f"{hospital_id} ({disease})"
 
     try:
-        server_proc = subprocess.Popen([sys.executable, "server.py", "--disease", disease, "--rounds", "3"], cwd=BACKEND_DIR)
         import time
-        time.sleep(2)
+
+        # Kill any stale Flower server occupying port 8080 to prevent
+        # clients from connecting to a server loaded with the wrong disease model.
+        _kill_flower_server_on_port(8080)
+
+        server_proc = subprocess.Popen(
+            [sys.executable, "server.py", "--disease", disease, "--rounds", "3"],
+            cwd=BACKEND_DIR
+        )
+        # Wait for the new server to bind before launching clients
+        time.sleep(4)
         
         fed_ids = fl_config.FEDERATED_HOSPITAL_IDS
         def run_c(hid):

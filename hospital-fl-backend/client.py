@@ -3,7 +3,9 @@ Hospital Client Node for Federated Learning
 Implements:
 - Step 5: Local Training with PyTorch
 - Step 6: Differential Privacy Protection
-- Step 7: Secure Transmission to Central Server
+- Step 7: Secure Transmission via TLS
+- Step 8: SHA-256 Integrity Hashing of parameters before transmission
+- Step 9: Homomorphic Encryption (TenSEAL CKKS) of parameters
 """
 import flwr as fl
 import torch
@@ -14,6 +16,11 @@ from model import HealthNet, train, test
 from data_loader import get_hospital_dataset, DISEASE_FEATURES
 from logger_config import setup_logging
 from fl_tls import client_tls_kwargs
+from fl_integrity import compute_params_hash
+from fl_he import (
+    he_enabled, encrypt_params, decrypt_params,
+    pack_encrypted_to_ndarrays, unpack_ndarrays_to_encrypted, is_he_packed
+)
 
 logger = setup_logging('Client')
 
@@ -39,8 +46,16 @@ class HospitalClient(fl.client.NumPyClient):
         return [val.cpu().numpy() for _, val in self.net.state_dict().items()]
 
     def set_parameters(self, parameters):
-        """Load parameters into model"""
+        """Load parameters into model — auto-decrypts HE-packed params if needed."""
         logger.debug(f"set_parameters() called with {len(parameters)} tensors")
+
+        # Detect and decrypt homomorphically-encrypted parameters from server
+        if is_he_packed(parameters) and he_enabled():
+            logger.info("[HE] Received encrypted global parameters — decrypting …")
+            enc_blobs, shapes = unpack_ndarrays_to_encrypted(list(parameters))
+            parameters = decrypt_params(enc_blobs, shapes)
+            logger.info("[HE] Decryption complete")
+
         params_dict = zip(self.net.state_dict().keys(), parameters)
         state_dict = {k: torch.tensor(v, dtype=torch.float32) for k, v in params_dict}
         self.net.load_state_dict(state_dict, strict=True)
@@ -59,38 +74,63 @@ class HospitalClient(fl.client.NumPyClient):
         except Exception as e:
             logger.error(f"Training error: {e}", exc_info=True)
         
+        # ── Step 6: Differential Privacy ──────────────────────────────────
         dp_params = []
         try:
             epsilon = 1.0
             noise_scale = 1.0 / epsilon
-            
             for param in self.get_parameters(config={}):
                 noise = np.random.laplace(0, noise_scale, param.shape)
                 noisy_param = param.astype(np.float32) + noise.astype(np.float32)
                 dp_params.append(noisy_param)
-            
             logger.info(f"[OK] Differential Privacy applied (epsilon={epsilon})")
         except Exception as e:
             logger.error(f"DP application error: {e}")
             dp_params = self.get_parameters(config={})
+
+        # ── Step 9: Homomorphic Encryption ───────────────────────────────
+        outgoing_params = dp_params
         
+        # DEBUG: Log min/max of dp_params before encryption
+        for i, param in enumerate(dp_params):
+            logger.info(f"[DEBUG CLIENT] Layer {i} min: {param.min():.4f}, max: {param.max():.4f}")
+            
+        he_used = False
+        if he_enabled():
+            try:
+                enc_blobs, shapes = encrypt_params(dp_params)
+                outgoing_params = pack_encrypted_to_ndarrays(enc_blobs, shapes)
+                he_used = True
+                logger.info("[HE] Parameters encrypted with CKKS before transmission")
+            except Exception as e:
+                logger.warning("[HE] Encryption failed (%s) — sending plaintext", e)
+
+        # ── Step 8: Integrity Hash ────────────────────────────────────────
+        params_hash = compute_params_hash(outgoing_params)
+        logger.info("[Integrity] SHA-256 of outgoing params: %s…", params_hash[:16])
+
         try:
             loss, accuracy = test(self.net, self.testloader)
             logger.info(f"Local Test: Loss={loss:.4f}, Accuracy={accuracy:.4f}")
         except Exception as e:
             logger.error(f"Local evaluation error: {e}")
             loss, accuracy = 0.0, 0.0
-        
+
         metrics = {
             "hospital_id": self.hospital_id,
             "disease": self.disease,
             "local_loss": float(loss),
             "local_accuracy": float(accuracy),
-            "round": self.round
+            "round": self.round,
+            "params_hash": params_hash,        # for server-side integrity check
+            "he_encrypted": int(he_used),      # flag so server knows format
         }
-        
-        logger.info(f"Returning {len(dp_params)} parameters with metrics: {metrics}")
-        return dp_params, len(self.trainloader.dataset), metrics
+
+        logger.info(
+            "Returning %d parameter layers | HE=%s | hash=%s…",
+            len(outgoing_params), he_used, params_hash[:16]
+        )
+        return outgoing_params, len(self.trainloader.dataset), metrics
 
     def evaluate(self, parameters, config):
         logger.info(f"Evaluation requested (Round {self.round})")

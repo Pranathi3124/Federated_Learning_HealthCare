@@ -7,3 +7,4 @@ numpy>=1.24.0
 scikit-learn>=1.3.0
 cryptography>=41.0.0
 python-multipart>=0.0.6
+tenseal>=0.3.0

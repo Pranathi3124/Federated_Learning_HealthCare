@@ -25,6 +25,9 @@ def train(net, trainloader, epochs):
         for data, target in trainloader:
             optimizer.zero_grad()
             output = net(data)
+            # Ensure outputs are in [0, 1] and handle NaNs for stability
+            output = torch.nan_to_num(output, nan=0.5)
+            output = torch.clamp(output, 1e-7, 1.0 - 1e-7)
             loss = criterion(output, target.view(-1, 1).float())
             loss.backward()
             optimizer.step()
@@ -36,6 +39,9 @@ def test(net, testloader):
     with torch.no_grad():
         for data, target in testloader:
             outputs = net(data)
+            # Ensure outputs are in [0, 1] and handle NaNs for stability
+            outputs = torch.nan_to_num(outputs, nan=0.5)
+            outputs = torch.clamp(outputs, 1e-7, 1.0 - 1e-7)
             loss += criterion(outputs, target.view(-1, 1).float()).item()
             predicted = (outputs > 0.5).float()
             total += target.size(0)

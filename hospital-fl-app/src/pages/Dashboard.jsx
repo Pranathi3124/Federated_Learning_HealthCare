@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Activity, Database, Server, UserPlus, FileHeart, LogOut, ShieldCheck, CheckSquare2, RefreshCw, FileText, X } from 'lucide-react';
 import Report from './Report';
+// API base URL (Vite environment variable with local fallback)
+const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
 // ── Disease definitions ────────────────────────────────────────────────────
 const DISEASE_SCHEMAS = {
@@ -128,7 +130,7 @@ export default function Dashboard({ hospital, onLogout }) {
     if (!hospital?.id) return;
     if (!silent) { setDbLoading(true); setDbError(null); }
     try {
-      let url = `http://127.0.0.1:8000/records?hospital_id=${encodeURIComponent(hospital.id)}`;
+      let url = `${API_URL}/records?hospital_id=${encodeURIComponent(hospital.id)}`;
       if (hospital?.role === 'doctor') {
         url += `&doctor_id=${encodeURIComponent(hospital.userId)}`;
       }
@@ -159,7 +161,7 @@ export default function Dashboard({ hospital, onLogout }) {
   useEffect(() => {
     const interval = setInterval(async () => {
       try {
-        const res = await fetch('http://127.0.0.1:8000/status');
+        const res = await fetch(`${API_URL}/status`);
         if (res.ok) {
           const data = await res.json();
           const prev = lastApiTrainingStatusRef.current;
@@ -200,7 +202,7 @@ export default function Dashboard({ hospital, onLogout }) {
     if (!hospital?.id) return;
     setPredictionStatus('predicting');
     try {
-      const response = await fetch('http://127.0.0.1:8000/predict', {
+      const response = await fetch(`${API_URL}/predict`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

@@ -80,5 +80,19 @@ npm run dev
 
 Visit the frontend dashboard at `http://localhost:5173` (or the URL provided by Vite).
 
+## 🔁 Deployment (Vercel frontend + Render backend)
+
+When deploying the frontend to Vercel and the backend to Render, set the frontend environment variable to point to your Render backend URL so the UI calls the correct API endpoints.
+
+1. In Vercel project settings, add the following Environment Variable:
+
+```
+VITE_API_URL=https://YOUR_RENDER_BACKEND_URL.onrender.com
+```
+
+2. Re-deploy the Vercel project. The frontend will read `import.meta.env.VITE_API_URL` at build time and use it as the API base URL. A local fallback to `http://127.0.0.1:8000` remains for development.
+
+Note: In Render, ensure your backend is reachable (public service) and set `PYTHON_VERSION=3.11.0` in Render Environment to match the project's tested Python runtime.
+
 ## 📄 License
 This project is open-source.
